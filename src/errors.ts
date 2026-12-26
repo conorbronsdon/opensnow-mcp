@@ -34,12 +34,19 @@ export class OpenSnowError extends Error {
 export const MISSING_KEY_MESSAGE =
   "OPENSNOW_API_KEY is not set. OpenSnow issues API keys to partners only: request one at https://opensnow.com/api/start or hello@opensnow.com, then set OPENSNOW_API_KEY in this MCP server's config.";
 
-/** Remove the key, raw or URL-encoded, from text the API sent back. */
+/**
+ * Remove the key from text the API sent back. Each character matches raw or
+ * percent-encoded, in either case and encoded more than once, and a space also
+ * matches "+", so no mix of encodings gets through.
+ */
 export function redact(text: string, secret: string): string {
   if (!secret) return text;
-  let out = text;
-  for (const form of new Set([secret, encodeURIComponent(secret), new URLSearchParams({ k: secret }).toString().slice(2)])) {
-    out = out.split(form).join("[redacted]");
-  }
-  return out;
+  const pattern = [...secret].map((character) => {
+    const raw = character.replace(/[^0-9A-Za-z]/gu, (symbol) => `\\u{${symbol.codePointAt(0)!.toString(16)}}`);
+    const encoded = [...new TextEncoder().encode(character)].map((byte) => `%(?:25)*${anyCase(byte.toString(16).padStart(2, "0"))}`).join("");
+    return `(?:${raw}|${encoded}${character === " " ? "|\\u{2b}" : ""})`;
+  });
+  return text.replace(new RegExp(pattern.join(""), "gu"), "[redacted]");
 }
+
+const anyCase = (hex: string) => hex.replace(/[a-f]/g, (letter) => `[${letter}${letter.toUpperCase()}]`);

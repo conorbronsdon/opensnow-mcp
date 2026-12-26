@@ -129,7 +129,8 @@ describe("errors", () => {
   });
 
   it("never exposes the key, whatever fails", async () => {
-    const forms = [KEY, encodeURIComponent(KEY), "test+key%2F%2Bsecret"];
+    // Raw, both standard encodings, lowercase escapes, a mix, and encoded twice.
+    const forms = [KEY, encodeURIComponent(KEY), "test+key%2F%2Bsecret", "test%20key%2f%2bsecret", "test%20key/%2Bsecret", "test%2520key%252F%252Bsecret"];
     const url = `https://api.opensnow.com/x?api_key=${forms[2]}`;
     const cases = [
       new TypeError(`fetch failed ${url}`, { cause: new Error(url) }),

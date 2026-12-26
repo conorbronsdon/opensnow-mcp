@@ -50,7 +50,8 @@ export const forecast = (slug: string, name: string, over: object = {}) => ({
   ...place(slug, name),
   forecast_current: period("Now", "day"),
   forecast_hourly: [period("9a", "day"), null],
-  forecast_semi_daily: [period("Sat 10", "night", { precip_snow: 6 }), period("Sun 11", "day", { precip_snow: 3, wind_gust_speed: 45 })],
+  // The night starts 24 hours, and the day 12 hours, before their ski day ends.
+  forecast_semi_daily: [period("Sat 10", "night", { display_at: "2026-01-11T01:00:00Z", precip_snow: 6 }), period("Sun 11", "day", { precip_snow: 3, wind_gust_speed: 45 })],
   forecast_snow_daily: [snowTotal("Sun 11", 9, 6, 13), snowTotal("Mon 12", 0.5, 0, 1)],
   forecast_snow_summary: [snowTotal("Next 1-5 Days", 9.5, 6, 14)],
   attribution: attribution(slug),

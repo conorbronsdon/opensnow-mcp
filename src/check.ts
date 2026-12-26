@@ -2,7 +2,7 @@ import type { OpenSnowClient } from "./client.js";
 import { OpenSnowError } from "./errors.js";
 import { slugCandidates } from "./location.js";
 import type { SnowForecastData } from "./schemas.js";
-import { periodsLookLikeTotals } from "./shape.js";
+import { periodsAreTotals } from "./shape.js";
 
 /**
  * `opensnow-mcp --check [slug]`: call every route once with the real key and
@@ -43,7 +43,7 @@ export async function runCheck(client: OpenSnowClient, slug: string, print: (lin
 
 export function checkAssumptions(data: SnowForecastData): { ok: boolean | null; text: string }[] {
   const chances = data.forecast_semi_daily.flatMap((period) => (period.pop == null ? [] : [period.pop]));
-  const totals = periodsLookLikeTotals(data);
+  const totals = periodsAreTotals(data);
   return [
     {
       ok: chances.length ? chances.every((chance) => chance >= 0 && chance <= 1) : null,
@@ -51,7 +51,7 @@ export function checkAssumptions(data: SnowForecastData): { ok: boolean | null; 
     },
     {
       ok: totals,
-      text: `day and night snow amounts are totals, not hourly rates${totals === null ? " (needs a place with at least 1 inch forecast after its first ski day; pass its slug)" : ""}`,
+      text: `day and night snow amounts are totals, not hourly rates${totals === null ? " (needs a place with at least 1 inch forecast for a ski day; pass its slug)" : ""}`,
     },
   ];
 }

@@ -103,7 +103,7 @@ describe("opensnow_snow_forecast", () => {
     expect(data.ski_days[0]).toEqual({ day: "Sun 11", expected: 9, low: 6, high: 13, ends_at_utc: "2026-01-12T01:00:00Z" });
     expect(data.day_and_night[0]).toEqual({
       when: "Sat 10",
-      starts_at_utc: "2026-01-11T13:00:00Z",
+      starts_at_utc: "2026-01-11T01:00:00Z",
       part: "night",
       conditions: "Snow",
       temp: 20,
@@ -121,15 +121,20 @@ describe("opensnow_snow_forecast", () => {
     expect(data).not.toHaveProperty("day_and_night_warning");
   });
 
+  const night = (precip_snow: number | null) => period("Sat 10", "night", { display_at: "2026-01-11T01:00:00Z", precip_snow });
+  const day = (precip_snow: number | null) => period("Sun 11", "day", { precip_snow });
+  const dayBefore = (precip_snow: number) => period("Sat 10", "day", { display_at: "2026-01-10T13:00:00Z", precip_snow });
   it.each([
-    ["hourly rates", [snowTotal("Sat 10", 0), snowTotal("Sun 11", 12)], [0.5, 0.5], true],
-    ["totals", [snowTotal("Sat 10", 0), snowTotal("Sun 11", 12)], [6, 6], false],
-    ["snow that has already fallen", [snowTotal("Sat 10", 20), snowTotal("Sun 11", 2)], [1, 1], false],
-    ["too little snow to tell", [snowTotal("Sat 10", 0), snowTotal("Sun 11", 0.9)], [0, 0], false],
-    ["no day and night amounts", [snowTotal("Sat 10", 0), snowTotal("Sun 11", 12)], [null, null], false],
-  ])("warns only when day and night amounts cannot be totals: %s", async (_, daily, amounts, warns) => {
-    const semi = amounts.map((precip_snow) => period("Sun 11", "day", { precip_snow }));
-    const { call } = await connect({ "/forecast/snow-detail/alta": forecast("alta", "Alta", { forecast_snow_daily: daily, forecast_semi_daily: semi }) });
+    ["totals", 12, [night(6), day(6)], false],
+    ["totals, with snow the day before", 12, [dayBefore(3), night(6), day(6)], false],
+    ["hourly rates", 12, [night(0.5), day(0.5)], true],
+    ["hourly rates after a snowy day before", 1, [dayBefore(1), night(0), day(0.08)], true],
+    ["too little snow to tell", 0.9, [night(0.4), day(0.5)], true],
+    ["a missing night", 12, [day(6)], true],
+    ["no snow", 0, [night(0), day(0)], false],
+    ["no day and night amounts", 12, [night(null), day(null)], false],
+  ])("warns unless day and night amounts are confirmed totals: %s", async (_, total, semi, warns) => {
+    const { call } = await connect({ "/forecast/snow-detail/alta": forecast("alta", "Alta", { forecast_snow_daily: [snowTotal("Sun 11", total)], forecast_semi_daily: semi }) });
     const { data } = await call("opensnow_snow_forecast", { location: "alta" });
     expect("day_and_night_warning" in data).toBe(warns);
   });
@@ -208,8 +213,20 @@ describe("opensnow_compare_resorts", () => {
     });
     const { data } = await call("opensnow_compare_resorts", { locations, rank_by, include_reports: false });
     expect(ranks(data)).toEqual([[1, "Steady"], [null, "Spike"], [null, "Unknown"]]);
-    expect(data.resorts[1].not_ranked).toContain("Only 1 ski days have a forecast, against 3");
+    expect(data.resorts[1].not_ranked).toContain("missing for some ski days");
     expect(data.resorts[0]).not.toHaveProperty("not_ranked");
+    expect(data.ranked_over_ski_days).toBe(3);
+  });
+
+  it.each([
+    ["not when they miss different days", days(9, null, 1), days(null, 2, 2), [[null, "Spike"], [null, "Steady"]], 0],
+    ["not when a day is null", { forecast_snow_daily: [snowTotal("D1", 9), null, snowTotal("D3", 1)] }, days(2, 2, null), [[1, "Steady"], [null, "Spike"]], 2],
+    ["when all stop at the same day, and says how many days that is", days(9, 1, null), days(2, 2, null), [[1, "Spike"], [2, "Steady"]], 2],
+  ])("ranks equally partial forecasts: %s", async (_, spike, steady, expected, over) => {
+    const { call } = await connect({ "/forecast/snow-detail/spike": forecast("spike", "Spike", spike), "/forecast/snow-detail/steady": forecast("steady", "Steady", steady) });
+    const { data } = await call("opensnow_compare_resorts", { locations: ["spike", "steady"], include_reports: false });
+    expect(ranks(data)).toEqual(expected);
+    expect(data.ranked_over_ski_days).toBe(over);
   });
 
   it("gives equal amounts the same rank", async () => {
@@ -342,10 +359,8 @@ describe("opensnow_weather_alerts", () => {
 });
 
 describe("--check", () => {
-  const snowy = { forecast_snow_daily: [snowTotal("Sat 10", 0), snowTotal("Sun 11", 9)] };
   const routes = {
     ...ALTA,
-    "/forecast/snow-detail/alta": forecast("alta", "Alta", snowy),
     "/forecast/-111.6518,35.1987": { timezone: "America/Phoenix" },
     "/daily-reads/colorado/content": dailyRead(),
     "/forecast/snow-display/alta": alertsFor(["alta", 7, []]),
@@ -365,10 +380,16 @@ describe("--check", () => {
     expect(ok).toBe(true);
     expect(lines[3]).toMatch(/^no access {2}Daily Snow: .*access level 10/);
   });
+  it("says unknown, not failed, when a night is missing", async () => {
+    const { ok, lines } = await check({ ...routes, "/forecast/snow-detail/alta": forecast("alta", "Alta", { forecast_semi_daily: [period("Sun 11", "day", { precip_snow: 3 })] }) });
+    expect(ok).toBe(true);
+    expect(lines.at(-1)).toMatch(/^unknown .*pass its slug/);
+  });
   it("fails on a wrong assumption, a bad key or a changed format", async () => {
-    const hourly = forecast("alta", "Alta", { ...snowy, forecast_semi_daily: [period("a", "night", { precip_snow: 0.5 }), period("b", "day", { precip_snow: 0.25 })] });
+    const night = "2026-01-11T01:00:00Z";
+    const hourly = forecast("alta", "Alta", { forecast_semi_daily: [period("a", "night", { display_at: night, precip_snow: 0.5 }), period("b", "day", { precip_snow: 0.25 })] });
     expect((await check({ ...routes, "/forecast/snow-detail/alta": hourly })).ok).toBe(false);
-    const percent = forecast("alta", "Alta", { ...snowy, forecast_semi_daily: [period("a", "night", { precip_snow: 9, pop: 85 })] });
+    const percent = forecast("alta", "Alta", { forecast_semi_daily: [period("a", "night", { pop: 85 })] });
     expect((await check({ ...routes, "/forecast/snow-detail/alta": percent })).ok).toBe(false);
     expect((await check({ ...routes, "/snow-report/alta": { status: 401 } })).ok).toBe(false);
     expect((await check({ ...routes, "/snow-report/alta": { nope: true } })).ok).toBe(false);

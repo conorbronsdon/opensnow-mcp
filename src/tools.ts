@@ -68,7 +68,7 @@ export const TOOLS: Tool[] = [
     name: "opensnow_compare_resorts",
     title: "Compare resorts",
     description:
-      "Use this to decide where to ski: ranks 2 to 10 resorts by forecast snow or by snow already reported. Each row has the 5-day total, every ski day with its low-high range, the strongest gust, any rain or mixed periods, and a short snow report. For a weekend, read the matching entries in ski_days, because the rank covers all 5 days. Resorts with missing numbers come last, with rank null and the reason. Uses 2 API requests per resort, or 1 with include_reports false.",
+      "Use this to decide where to ski: ranks 2 to 10 resorts by forecast snow or by snow already reported. Each row has the 5-day total, every ski day with its low-high range, the strongest gust, any rain or mixed periods, and a short snow report. For a weekend, read the matching entries in ski_days, because the rank covers every day in ranked_over_ski_days, usually 5. Resorts with missing numbers come last, with rank null and the reason. Uses 2 API requests per resort, or 1 with include_reports false.",
     inputSchema: {
       locations: z.array(locationArg).min(2).max(10).describe("The resorts to compare."),
       rank_by: z

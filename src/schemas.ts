@@ -67,7 +67,8 @@ export const SnowForecastResponse = z.object({
   forecast_current: Period.nullish(),
   forecast_hourly: list(Period).nullish(),
   forecast_semi_daily: list(Period),
-  forecast_snow_daily: list(SnowTotal),
+  /** A null day becomes an empty one, not a gap that closes up: which days are missing matters. */
+  forecast_snow_daily: z.array(SnowTotal.nullable().transform((day) => day ?? {} as z.output<typeof SnowTotal>)),
   forecast_snow_summary: list(SnowTotal).nullish(),
 });
 

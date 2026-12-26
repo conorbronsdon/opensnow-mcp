@@ -82,18 +82,35 @@ function skiDayTotal(data: SnowForecastData) {
   };
 }
 
+/** How many ski days are known from the first one on, or null if there is a gap before the last known day. */
+function unbrokenDays(data: SnowForecastData): number | null {
+  const known = data.forecast_snow_daily.map((day) => day.precip_snow != null);
+  const count = known.filter(Boolean).length;
+  return known.lastIndexOf(true) === count - 1 ? count : null;
+}
+
+const HOUR = 3_600_000;
+
 /**
- * Do the day and night snow amounts look like totals? The docs label every snow
- * amount "in/h", even ones they describe as totals. As hourly rates, 12-hour
- * periods would add up to about 1/12 of the ski days. The first ski day is left
- * out because its night may be over and gone from the day and night list.
- * Null when there is too little snow to tell.
+ * Are the day and night snow amounts totals? The docs label every snow amount
+ * "in/h", even ones they describe as totals. A ski day is its night plus its day,
+ * so those two should add up to it; as hourly rates they come to about 1/12.
+ * Null when no ski day has both periods and enough snow to tell.
  */
-export function periodsLookLikeTotals(data: SnowForecastData): boolean | null {
-  const sum = (items: { precip_snow?: Maybe<number> }[]) => items.reduce((total, item) => total + (item.precip_snow ?? 0), 0);
-  const laterSkiDays = sum(data.forecast_snow_daily.slice(1));
-  if (laterSkiDays < 1 || data.forecast_semi_daily.every((period) => period.precip_snow == null)) return null;
-  return sum(data.forecast_semi_daily) >= laterSkiDays * 0.5;
+export function periodsAreTotals(data: SnowForecastData): boolean | null {
+  const checks = data.forecast_snow_daily.flatMap((day) => {
+    const end = Date.parse(day.display_at ?? "");
+    if (!((day.precip_snow ?? 0) >= 1)) return [];
+    // The night starts 24 hours before the ski day ends and the day 12 hours before. The spare hour allows for clock changes.
+    const parts = data.forecast_semi_daily.flatMap((period) => {
+      const hoursBefore = (end - Date.parse(period.display_at ?? "")) / HOUR;
+      return hoursBefore >= 11 && hoursBefore <= 25 && period.precip_snow != null ? [period.precip_snow] : [];
+    });
+    if (parts.length !== 2) return [];
+    const ratio = (parts[0]! + parts[1]!) / day.precip_snow!;
+    return [ratio >= 0.5 && ratio <= 2];
+  });
+  return checks.length ? checks.every(Boolean) : null;
 }
 
 const round = (value: number) => Math.round(value * 10) / 10;
@@ -120,9 +137,11 @@ export function shapeSnowForecast(data: SnowForecastData, units: Units, includeH
       ...amounts(entry),
     })),
     day_and_night: data.forecast_semi_daily.map((period) => ({ ...weather(period), snow: amounts(period) })),
-    ...(periodsLookLikeTotals(data) === false && {
-      day_and_night_warning: "The day_and_night snow amounts do not add up to ski_days, so they may be hourly rates. Use ski_days for amounts.",
-    }),
+    ...(data.forecast_semi_daily.some((period) => period.precip_snow) &&
+      periodsAreTotals(data) !== true && {
+        day_and_night_warning:
+          "The day_and_night snow amounts could not be confirmed as totals. They may be hourly rates. Use ski_days for amounts.",
+      }),
     current: data.forecast_current ? weather(data.forecast_current) : null,
     ...(includeHourly && { next_hours: (data.forecast_hourly ?? []).map(weather) }),
   };
@@ -263,8 +282,8 @@ export interface CompareEntry {
 }
 
 export function shapeComparison(entries: CompareEntry[], failed: { location: string; error: string }[], options: { units: Units; rankBy: RankBy; now: Date }) {
-  // A total with days missing looks smaller than it is, so only resorts with the most days known are ranked.
-  const fullForecast = Math.max(...entries.map(({ forecast }) => skiDayTotal(forecast).ski_days_counted));
+  // A total with days missing looks smaller than it is. Rank only resorts that have every day up to the longest forecast.
+  const rankedDays = Math.max(0, ...entries.map(({ forecast }) => unbrokenDays(forecast) ?? 0));
   const rows = entries.map(({ forecast, report }) => {
     const days = forecast.forecast_snow_daily.map(skiDay);
     const best = days.reduce<(typeof days)[number] | null>(
@@ -278,8 +297,8 @@ export function shapeComparison(entries: CompareEntry[], failed: { location: str
     const notRanked =
       value === null
         ? "No number to rank."
-        : options.rankBy !== "reported_24h" && total.ski_days_counted < fullForecast
-          ? `Only ${total.ski_days_counted} ski days have a forecast, against ${fullForecast} elsewhere, so the real amount may be higher.`
+        : options.rankBy !== "reported_24h" && unbrokenDays(forecast) !== rankedDays
+          ? "The forecast is missing for some ski days, so the real amount may be higher."
           : null;
     return {
       value,
@@ -306,6 +325,7 @@ export function shapeComparison(entries: CompareEntry[], failed: { location: str
     credit: { ...credit(entries[0]?.forecast.attribution), link_url: undefined, link_text: undefined, note: "Link each resort's own link_url." },
     units: unitLabels(options.units),
     ranked_by: options.rankBy,
+    ...(options.rankBy !== "reported_24h" && { ranked_over_ski_days: rankedDays }),
     resorts: rows.map(({ value, notRanked, row }) => ({
       // Equal amounts share a rank.
       rank: value === null || notRanked ? null : 1 + ranked.filter((other) => other > value).length,

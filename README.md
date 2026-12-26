@@ -91,13 +91,13 @@ Results include the place's name so the assistant can confirm it found the right
 - **`null` means not reported.** The server never turns it into zero, and `opensnow_compare_resorts` lists such resorts last, without a rank. It does the same when a resort is missing part of its forecast.
 - **Snow reports come from the resort.** `report_age_hours` shows how old each one is.
 - **There is no powder score.** Rankings use OpenSnow's own snowfall numbers, and you can see every number behind them.
-- **Snowfall is treated as a total for its period.** The API docs label every amount "in/h", even the ones they describe as totals. `--check` tests this against live data, and `opensnow_snow_forecast` adds a warning if the day and night amounts don't fit the ski-day totals.
+- **Snowfall is treated as a total for its period.** The API docs label every amount "in/h", even the ones they describe as totals. `--check` tests this against live data, and `opensnow_snow_forecast` adds a warning whenever the day and night amounts can't be confirmed against the ski-day totals.
 
 ## Terms of use
 
 Your key comes with OpenSnow's [API terms](https://support.opensnow.com/api/api-terms). Three of them matter most here:
 
-- **Credit OpenSnow wherever the data is shown.** The terms ask for the "Powered by OpenSnow" logo above the data and a "View Forecast Details" link below it. Every result carries the credit text, plus any link and logo URLs that OpenSnow returned.
+- **Credit OpenSnow wherever the data is shown.** OpenSnow requires its "Powered by OpenSnow" logo on every screen that shows the data, with the credit above the data and a "View Forecast Details" link below it. Every result carries the credit text, plus any link and logo URLs that OpenSnow returned.
 - **Don't resell or redistribute raw data.** This server runs locally with your own key and saves nothing to disk. Don't host it for other people.
 - **Don't train models on it, or rely on it alone for life-safety decisions.** It is not an avalanche forecast. Before going into the backcountry, check your avalanche center: [avalanche.org](https://avalanche.org) in the US or [avalanche.ca](https://avalanche.ca) in Canada.
 
