@@ -89,13 +89,25 @@ function unbrokenDays(data: SnowForecastData): number | null {
   return known.lastIndexOf(true) === count - 1 ? count : null;
 }
 
+/** The local date of the first ski day, or null if the API did not give enough to know. */
+function firstSkiDate(data: SnowForecastData): string | null {
+  const end = Date.parse(data.forecast_snow_daily[0]?.display_at ?? "");
+  if (Number.isNaN(end) || !data.timezone) return null;
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: data.timezone }).format(end);
+  } catch {
+    return null; // Not a time zone this runtime knows.
+  }
+}
+
 const HOUR = 3_600_000;
 
 /**
  * Are the day and night snow amounts totals? The docs label every snow amount
  * "in/h", even ones they describe as totals. A ski day is its night plus its day,
  * so those two should add up to it; as hourly rates they come to about 1/12.
- * Null when no ski day has both periods and enough snow to tell.
+ * Null when no ski day has both periods and enough snow to tell. This is about
+ * what the field means, so one day that can be checked settles it for the rest.
  */
 export function periodsAreTotals(data: SnowForecastData): boolean | null {
   const checks = data.forecast_snow_daily.flatMap((day) => {
@@ -284,6 +296,7 @@ export interface CompareEntry {
 export function shapeComparison(entries: CompareEntry[], failed: { location: string; error: string }[], options: { units: Units; rankBy: RankBy; now: Date }) {
   // A total with days missing looks smaller than it is. Rank only resorts that have every day up to the longest forecast.
   const rankedDays = Math.max(0, ...entries.map(({ forecast }) => unbrokenDays(forecast) ?? 0));
+  const firstDates = new Set(entries.flatMap(({ forecast }) => firstSkiDate(forecast) ?? []));
   const rows = entries.map(({ forecast, report }) => {
     const days = forecast.forecast_snow_daily.map(skiDay);
     const best = days.reduce<(typeof days)[number] | null>(
@@ -326,6 +339,9 @@ export function shapeComparison(entries: CompareEntry[], failed: { location: str
     units: unitLabels(options.units),
     ranked_by: options.rankBy,
     ...(options.rankBy !== "reported_24h" && { ranked_over_ski_days: rankedDays }),
+    ...(firstDates.size > 1 && {
+      dates_warning: "These forecasts do not all start on the same date. Compare matching days in ski_days before choosing.",
+    }),
     resorts: rows.map(({ value, notRanked, row }) => ({
       // Equal amounts share a rank.
       rank: value === null || notRanked ? null : 1 + ranked.filter((other) => other > value).length,

@@ -131,6 +131,7 @@ describe("opensnow_snow_forecast", () => {
     ["hourly rates after a snowy day before", 1, [dayBefore(1), night(0), day(0.08)], true],
     ["too little snow to tell", 0.9, [night(0.4), day(0.5)], true],
     ["a missing night", 12, [day(6)], true],
+    ["rates that miss by a wide margin the other way", 1, [night(6), day(6)], true],
     ["no snow", 0, [night(0), day(0)], false],
     ["no day and night amounts", 12, [night(null), day(null)], false],
   ])("warns unless day and night amounts are confirmed totals: %s", async (_, total, semi, warns) => {
@@ -244,6 +245,29 @@ describe("opensnow_compare_resorts", () => {
     const { data } = await call("opensnow_compare_resorts", { locations: ["Big Peak", "steady"] });
     expect(data.resorts.find((row: { name: string }) => row.name === "Bigpeak").report.error).toContain("bigpeak");
     expect(urls.map((url) => url.pathname)).not.toContain("/snow-report/big-peak");
+  });
+
+  it("fetches no report when the forecast does not say which place it is for", async () => {
+    const { call, urls } = await connect({
+      ...three,
+      "/forecast/snow-detail/bigpeak": forecast("bigpeak", "Bigpeak", { slug: null, id: null }),
+      "/snow-report/big-peak": report("big-peak", "A different Big Peak"),
+    });
+    const { data } = await call("opensnow_compare_resorts", { locations: ["Big Peak", "steady"] });
+    expect(data.resorts.find((row: { name: string }) => row.name === "Bigpeak").report.error).toContain("did not identify its location");
+    expect(urls.filter((url) => url.pathname.includes("peak")).map((url) => url.pathname)).toEqual(["/forecast/snow-detail/bigpeak"]);
+  });
+
+  it.each([
+    ["the same date in two time zones", "2026-01-11T23:00:00Z", "America/New_York", false],
+    ["a window that has already moved to the next day", "2026-01-12T23:00:00Z", "America/New_York", true],
+    ["no time zone", "2026-01-12T23:00:00Z", null, false],
+    ["an unknown time zone", "2026-01-12T23:00:00Z", "Mars/Base", false],
+  ])("warns when forecasts start on different dates: %s", async (_, display_at, timezone, warns) => {
+    // Steady's first ski day ends 2026-01-12T01:00Z, which is January 11 in Denver.
+    const { call } = await connect({ ...three, "/forecast/snow-detail/spike": forecast("spike", "Spike", { timezone, forecast_snow_daily: [{ ...snowTotal("D1", 5), display_at }] }) });
+    const { data } = await call("opensnow_compare_resorts", { locations: ["spike", "steady"], include_reports: false });
+    expect("dates_warning" in data).toBe(warns);
   });
 
   it("reports gusts, rain, links and the short report", async () => {

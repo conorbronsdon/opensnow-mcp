@@ -88,8 +88,11 @@ export const TOOLS: Tool[] = [
         try {
           const forecast = await client.snowForecast(location, units);
           // Ask for the place the forecast returned. Trying the name again could match a different one.
-          const place = forecast.slug ?? forecast.id ?? location;
-          const report = withReports ? await client.snowReport(place, units).catch(reportFailure) : undefined;
+          const place = forecast.slug ?? forecast.id;
+          let report: CompareEntry["report"];
+          if (withReports) {
+            report = place == null ? { error: "The forecast did not identify its location, so no report was fetched." } : await client.snowReport(place, units).catch(reportFailure);
+          }
           outcomes[index] = { forecast, report };
         } catch (error) {
           if (!(error instanceof OpenSnowError) || error.isKeyProblem) throw error;
