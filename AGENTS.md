@@ -16,7 +16,7 @@ Unofficial, read-only MCP server for the OpenSnow partner API. TypeScript, stdio
 
 | Rule | Checked by |
 |---|---|
-| The API key never reaches tool output, logs or errors | `client.test.ts` "never exposes the key", `stdio.test.ts` |
+| The API key never reaches tool output, logs or errors | `client.test.ts` "never exposes the key", `tools.test.ts` "hides unexpected errors", `stdio.test.ts` |
 | Every result carries `credit` (OpenSnow's API terms require it) | `tools.test.ts` "credits OpenSnow in every result" |
 | Every tool is read-only and sets all four hints | `tools.test.ts` "lists exactly these tools" |
 | `null` stays `null`; it is never turned into 0 | `tools.test.ts` "keeps missing numbers as null", "keeps zero and null apart" |

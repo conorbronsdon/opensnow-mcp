@@ -1,10 +1,11 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { runCheck } from "../check.js";
+import type { OpenSnowClient } from "../client.js";
 import { createServer, INSTRUCTIONS } from "../server.js";
 import { TOOLS } from "../tools.js";
-import { alertsFor, dailyRead, forecast, KEY, mockClient, NOW, period, type Reply, report, snowTotal } from "./fixtures.js";
+import { alertsFor, attribution, dailyRead, forecast, KEY, mockClient, NOW, period, type Reply, report, snowTotal } from "./fixtures.js";
 
 async function connect(replies: Record<string, Reply | Reply[]> = {}, key = KEY) {
   const mock = mockClient(replies, key);
@@ -41,6 +42,9 @@ describe("the server", () => {
       }
     }
     expect(mcp.getInstructions()).toBe(INSTRUCTIONS);
+    // OpenSnow's API terms require both wherever the data is shown.
+    expect(INSTRUCTIONS).toContain("Powered by OpenSnow");
+    expect(INSTRUCTIONS).toContain("credit.logo_light_url");
   });
 
   it("credits OpenSnow in every result", async () => {
@@ -49,7 +53,7 @@ describe("the server", () => {
       "/forecast/snow-detail/vail": forecast("vail", "Vail"),
       "/snow-report/vail": report("vail", "Vail"),
       "/daily-reads/colorado/content": dailyRead(),
-      "/forecast/-111,40": { timezone: "America/Denver" },
+      "/forecast/-111,40": { timezone: "America/Denver", attribution: attribution("x") },
       "/forecast/snow-display/alta": alertsFor(["alta", 7, []]),
     });
     const args: Record<string, Record<string, unknown>> = {
@@ -62,7 +66,7 @@ describe("the server", () => {
     };
     for (const { name } of TOOLS) {
       const { data } = await call(name, args[name]!);
-      expect(data.credit.text, name).toBe("Powered by OpenSnow");
+      expect(data.credit, name).toMatchObject({ text: "Powered by OpenSnow", logo_light_url: expect.any(String), logo_dark_url: expect.any(String) });
     }
   });
 
@@ -71,6 +75,21 @@ describe("the server", () => {
     const { isError, text } = await call("opensnow_snow_report", { location: "alta" });
     expect(isError).toBe(true);
     expect(text).toBe("OpenSnow did not accept OPENSNOW_API_KEY (401). OpenSnow said: bad [redacted]");
+  });
+});
+
+describe("unexpected errors", () => {
+  it("hides unexpected errors from the result and the log, because their text could hold the key", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const broken = { snowReport: async () => { throw new TypeError(`bad url ?api_key=${KEY}`); } } as unknown as OpenSnowClient;
+    const client = new Client({ name: "test", version: "0" });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([createServer(broken, "0").connect(a), client.connect(b)]);
+    const result = await client.callTool({ name: "opensnow_snow_report", arguments: { location: "alta" } });
+    const lines = logged.mock.calls.flat();
+    logged.mockRestore();
+    expect(result).toMatchObject({ isError: true, content: [{ text: "opensnow-mcp hit an unexpected internal error." }] });
+    expect(lines).toEqual(["opensnow_snow_report: unexpected TypeError"]);
   });
 });
 
@@ -99,6 +118,20 @@ describe("opensnow_snow_forecast", () => {
       snow: { expected: 6, low: 3, high: 6 },
     });
     expect(data).not.toHaveProperty("next_hours");
+    expect(data).not.toHaveProperty("day_and_night_warning");
+  });
+
+  it.each([
+    ["hourly rates", [snowTotal("Sat 10", 0), snowTotal("Sun 11", 12)], [0.5, 0.5], true],
+    ["totals", [snowTotal("Sat 10", 0), snowTotal("Sun 11", 12)], [6, 6], false],
+    ["snow that has already fallen", [snowTotal("Sat 10", 20), snowTotal("Sun 11", 2)], [1, 1], false],
+    ["too little snow to tell", [snowTotal("Sat 10", 0), snowTotal("Sun 11", 0.9)], [0, 0], false],
+    ["no day and night amounts", [snowTotal("Sat 10", 0), snowTotal("Sun 11", 12)], [null, null], false],
+  ])("warns only when day and night amounts cannot be totals: %s", async (_, daily, amounts, warns) => {
+    const semi = amounts.map((precip_snow) => period("Sun 11", "day", { precip_snow }));
+    const { call } = await connect({ "/forecast/snow-detail/alta": forecast("alta", "Alta", { forecast_snow_daily: daily, forecast_semi_daily: semi }) });
+    const { data } = await call("opensnow_snow_forecast", { location: "alta" });
+    expect("day_and_night_warning" in data).toBe(warns);
   });
 
   it("keeps missing numbers as null", async () => {
@@ -167,9 +200,38 @@ describe("opensnow_compare_resorts", () => {
     expect(ranks(data)).toEqual(expected);
   });
 
+  it.each(["forecast_total", "best_ski_day"])("does not rank a partial forecast by %s", async (rank_by) => {
+    const { call } = await connect({
+      ...three,
+      "/forecast/snow-detail/spike": forecast("spike", "Spike", days(20, null, null)),
+      "/forecast/snow-detail/unknown": forecast("unknown", "Unknown", { forecast_snow_daily: [snowTotal("D1", 1), null, null] }),
+    });
+    const { data } = await call("opensnow_compare_resorts", { locations, rank_by, include_reports: false });
+    expect(ranks(data)).toEqual([[1, "Steady"], [null, "Spike"], [null, "Unknown"]]);
+    expect(data.resorts[1].not_ranked).toContain("Only 1 ski days have a forecast, against 3");
+    expect(data.resorts[0]).not.toHaveProperty("not_ranked");
+  });
+
+  it("gives equal amounts the same rank", async () => {
+    const { call } = await connect({ ...three, "/forecast/snow-detail/spike": forecast("spike", "Spike", days(0, 12, 0)), "/forecast/snow-detail/unknown": forecast("unknown", "Unknown", days(1, 1, 1)) });
+    const { data } = await call("opensnow_compare_resorts", { locations, include_reports: false });
+    expect(ranks(data)).toEqual([[1, "Spike"], [1, "Steady"], [3, "Unknown"]]);
+  });
+
+  it("only attaches a report for the place the forecast came from", async () => {
+    const { call, urls } = await connect({
+      ...three,
+      "/forecast/snow-detail/bigpeak": forecast("bigpeak", "Bigpeak"),
+      "/snow-report/big-peak": report("big-peak", "A different Big Peak"),
+    });
+    const { data } = await call("opensnow_compare_resorts", { locations: ["Big Peak", "steady"] });
+    expect(data.resorts.find((row: { name: string }) => row.name === "Bigpeak").report.error).toContain("bigpeak");
+    expect(urls.map((url) => url.pathname)).not.toContain("/snow-report/big-peak");
+  });
+
   it("reports gusts, rain, links and the short report", async () => {
     const wet = [period("Sat 10", "day", { precip_type: 3 }), period("Sat 10", "night", { precip_type: 2, wind_gust_speed: 61 }), period("Sun 11", "day")];
-    const { call } = await connect({ ...three, "/forecast/snow-detail/spike": forecast("spike", "Spike", { ...days(0, 10), forecast_semi_daily: wet }) });
+    const { call } = await connect({ ...three, "/forecast/snow-detail/spike": forecast("spike", "Spike", { ...days(0, 10, 0), forecast_semi_daily: wet }) });
     const { data } = await call("opensnow_compare_resorts", { locations: ["spike", "steady"], rank_by: "best_ski_day" });
     expect(data.resorts[0]).toMatchObject({
       link_url: "https://opensnow.com/location/spike",
@@ -280,8 +342,10 @@ describe("opensnow_weather_alerts", () => {
 });
 
 describe("--check", () => {
+  const snowy = { forecast_snow_daily: [snowTotal("Sat 10", 0), snowTotal("Sun 11", 9)] };
   const routes = {
     ...ALTA,
+    "/forecast/snow-detail/alta": forecast("alta", "Alta", snowy),
     "/forecast/-111.6518,35.1987": { timezone: "America/Phoenix" },
     "/daily-reads/colorado/content": dailyRead(),
     "/forecast/snow-display/alta": alertsFor(["alta", 7, []]),
@@ -302,9 +366,9 @@ describe("--check", () => {
     expect(lines[3]).toMatch(/^no access {2}Daily Snow: .*access level 10/);
   });
   it("fails on a wrong assumption, a bad key or a changed format", async () => {
-    const hourly = forecast("alta", "Alta", { forecast_semi_daily: [period("a", "night", { precip_snow: 0.5 }), period("b", "day", { precip_snow: 0.25 })] });
+    const hourly = forecast("alta", "Alta", { ...snowy, forecast_semi_daily: [period("a", "night", { precip_snow: 0.5 }), period("b", "day", { precip_snow: 0.25 })] });
     expect((await check({ ...routes, "/forecast/snow-detail/alta": hourly })).ok).toBe(false);
-    const percent = forecast("alta", "Alta", { forecast_semi_daily: [period("a", "night", { precip_snow: 9, pop: 85 })] });
+    const percent = forecast("alta", "Alta", { ...snowy, forecast_semi_daily: [period("a", "night", { precip_snow: 9, pop: 85 })] });
     expect((await check({ ...routes, "/forecast/snow-detail/alta": percent })).ok).toBe(false);
     expect((await check({ ...routes, "/snow-report/alta": { status: 401 } })).ok).toBe(false);
     expect((await check({ ...routes, "/snow-report/alta": { nope: true } })).ok).toBe(false);

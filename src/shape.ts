@@ -82,6 +82,20 @@ function skiDayTotal(data: SnowForecastData) {
   };
 }
 
+/**
+ * Do the day and night snow amounts look like totals? The docs label every snow
+ * amount "in/h", even ones they describe as totals. As hourly rates, 12-hour
+ * periods would add up to about 1/12 of the ski days. The first ski day is left
+ * out because its night may be over and gone from the day and night list.
+ * Null when there is too little snow to tell.
+ */
+export function periodsLookLikeTotals(data: SnowForecastData): boolean | null {
+  const sum = (items: { precip_snow?: Maybe<number> }[]) => items.reduce((total, item) => total + (item.precip_snow ?? 0), 0);
+  const laterSkiDays = sum(data.forecast_snow_daily.slice(1));
+  if (laterSkiDays < 1 || data.forecast_semi_daily.every((period) => period.precip_snow == null)) return null;
+  return sum(data.forecast_semi_daily) >= laterSkiDays * 0.5;
+}
+
 const round = (value: number) => Math.round(value * 10) / 10;
 
 function location(data: SnowForecastData | SnowReportData) {
@@ -106,6 +120,9 @@ export function shapeSnowForecast(data: SnowForecastData, units: Units, includeH
       ...amounts(entry),
     })),
     day_and_night: data.forecast_semi_daily.map((period) => ({ ...weather(period), snow: amounts(period) })),
+    ...(periodsLookLikeTotals(data) === false && {
+      day_and_night_warning: "The day_and_night snow amounts do not add up to ski_days, so they may be hourly rates. Use ski_days for amounts.",
+    }),
     current: data.forecast_current ? weather(data.forecast_current) : null,
     ...(includeHourly && { next_hours: (data.forecast_hourly ?? []).map(weather) }),
   };
@@ -246,6 +263,8 @@ export interface CompareEntry {
 }
 
 export function shapeComparison(entries: CompareEntry[], failed: { location: string; error: string }[], options: { units: Units; rankBy: RankBy; now: Date }) {
+  // A total with days missing looks smaller than it is, so only resorts with the most days known are ranked.
+  const fullForecast = Math.max(...entries.map(({ forecast }) => skiDayTotal(forecast).ski_days_counted));
   const rows = entries.map(({ forecast, report }) => {
     const days = forecast.forecast_snow_daily.map(skiDay);
     const best = days.reduce<(typeof days)[number] | null>(
@@ -255,8 +274,16 @@ export function shapeComparison(entries: CompareEntry[], failed: { location: str
     const gusts = forecast.forecast_semi_daily.flatMap((period) => (period.wind_gust_speed == null ? [] : [period.wind_gust_speed]));
     const facts = report && "snow_report" in report && report.snow_report ? reportFacts(report.snow_report, options.now) : null;
     const total = skiDayTotal(forecast);
+    const value = { forecast_total: total.expected, best_ski_day: best?.expected ?? null, reported_24h: facts?.new_snow_24h ?? null }[options.rankBy];
+    const notRanked =
+      value === null
+        ? "No number to rank."
+        : options.rankBy !== "reported_24h" && total.ski_days_counted < fullForecast
+          ? `Only ${total.ski_days_counted} ski days have a forecast, against ${fullForecast} elsewhere, so the real amount may be higher.`
+          : null;
     return {
-      value: { forecast_total: total.expected, best_ski_day: best?.expected ?? null, reported_24h: facts?.new_snow_24h ?? null }[options.rankBy],
+      value,
+      notRanked,
       row: {
         name: forecast.name ?? null,
         slug: forecast.slug ?? null,
@@ -272,13 +299,19 @@ export function shapeComparison(entries: CompareEntry[], failed: { location: str
       },
     };
   });
-  // Unknown values go last and unranked, so "not reported" never looks like "0 inches".
-  rows.sort((a, b) => (b.value ?? -Infinity) - (a.value ?? -Infinity) || 0);
+  // Unknown and partial values go last and unranked, so "not reported" never looks like "0 inches".
+  rows.sort((a, b) => Number(a.notRanked !== null) - Number(b.notRanked !== null) || (b.value ?? -1) - (a.value ?? -1));
+  const ranked = rows.flatMap(({ value, notRanked }) => (value === null || notRanked ? [] : [value]));
   return {
     credit: { ...credit(entries[0]?.forecast.attribution), link_url: undefined, link_text: undefined, note: "Link each resort's own link_url." },
     units: unitLabels(options.units),
     ranked_by: options.rankBy,
-    resorts: rows.map(({ value, row }, index) => ({ rank: value === null ? null : index + 1, ...row })),
+    resorts: rows.map(({ value, notRanked, row }) => ({
+      // Equal amounts share a rank.
+      rank: value === null || notRanked ? null : 1 + ranked.filter((other) => other > value).length,
+      ...(notRanked && { not_ranked: notRanked }),
+      ...row,
+    })),
     ...(failed.length > 0 && { failed }),
   };
 }

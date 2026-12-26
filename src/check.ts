@@ -2,6 +2,7 @@ import type { OpenSnowClient } from "./client.js";
 import { OpenSnowError } from "./errors.js";
 import { slugCandidates } from "./location.js";
 import type { SnowForecastData } from "./schemas.js";
+import { periodsLookLikeTotals } from "./shape.js";
 
 /**
  * `opensnow-mcp --check [slug]`: call every route once with the real key and
@@ -42,18 +43,15 @@ export async function runCheck(client: OpenSnowClient, slug: string, print: (lin
 
 export function checkAssumptions(data: SnowForecastData): { ok: boolean | null; text: string }[] {
   const chances = data.forecast_semi_daily.flatMap((period) => (period.pop == null ? [] : [period.pop]));
-  const sum = (items: { precip_snow?: number | null }[]) => items.reduce((total, item) => total + (item.precip_snow ?? 0), 0);
-  const skiDays = sum(data.forecast_snow_daily);
-  const periods = sum(data.forecast_semi_daily);
+  const totals = periodsLookLikeTotals(data);
   return [
     {
       ok: chances.length ? chances.every((chance) => chance >= 0 && chance <= 1) : null,
       text: "precipitation chance is a 0-1 fraction",
     },
     {
-      // Labelled "in/h" in the docs. As hourly rates, 12-hour periods would add up to about 1/12 of the ski days.
-      ok: skiDays >= 1 ? periods >= skiDays * 0.5 : null,
-      text: `day and night snow amounts are totals, not hourly rates${skiDays >= 1 ? "" : " (needs a location with at least 1 inch forecast; pass its slug)"}`,
+      ok: totals,
+      text: `day and night snow amounts are totals, not hourly rates${totals === null ? " (needs a place with at least 1 inch forecast after its first ski day; pass its slug)" : ""}`,
     },
   ];
 }

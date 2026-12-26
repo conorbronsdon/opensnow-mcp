@@ -32,7 +32,7 @@ export class OpenSnowError extends Error {
 }
 
 export const MISSING_KEY_MESSAGE =
-  "OPENSNOW_API_KEY is not set. OpenSnow issues API keys to partners only: request one at https://opensnow.com/api/start or hello@opensnow.com, then set OPENSNOW_API_KEY in this MCP server's config. An OpenSnow app or All-Access subscription is not an API key.";
+  "OPENSNOW_API_KEY is not set. OpenSnow issues API keys to partners only: request one at https://opensnow.com/api/start or hello@opensnow.com, then set OPENSNOW_API_KEY in this MCP server's config.";
 
 /** Remove the key, raw or URL-encoded, from text the API sent back. */
 export function redact(text: string, secret: string): string {

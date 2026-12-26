@@ -68,7 +68,7 @@ export const TOOLS: Tool[] = [
     name: "opensnow_compare_resorts",
     title: "Compare resorts",
     description:
-      "Use this to decide where to ski: ranks 2 to 10 resorts by forecast snow or by snow already reported. Each row has the 5-day total, every ski day with its low-high range, the strongest gust, any rain or mixed periods, and a short snow report. For a weekend, read the matching entries in ski_days, because the rank covers all 5 days. Uses 2 API requests per resort, or 1 with include_reports false.",
+      "Use this to decide where to ski: ranks 2 to 10 resorts by forecast snow or by snow already reported. Each row has the 5-day total, every ski day with its low-high range, the strongest gust, any rain or mixed periods, and a short snow report. For a weekend, read the matching entries in ski_days, because the rank covers all 5 days. Resorts with missing numbers come last, with rank null and the reason. Uses 2 API requests per resort, or 1 with include_reports false.",
     inputSchema: {
       locations: z.array(locationArg).min(2).max(10).describe("The resorts to compare."),
       rank_by: z
@@ -86,10 +86,10 @@ export const TOOLS: Tool[] = [
 
       await forEachLimit(wanted, COMPARE_CONCURRENCY, async (location, index) => {
         try {
-          const [forecast, report] = await Promise.all([
-            client.snowForecast(location, units),
-            withReports ? client.snowReport(location, units).catch(reportFailure) : undefined,
-          ]);
+          const forecast = await client.snowForecast(location, units);
+          // Ask for the place the forecast returned. Trying the name again could match a different one.
+          const place = forecast.slug ?? forecast.id ?? location;
+          const report = withReports ? await client.snowReport(place, units).catch(reportFailure) : undefined;
           outcomes[index] = { forecast, report };
         } catch (error) {
           if (!(error instanceof OpenSnowError) || error.isKeyProblem) throw error;
