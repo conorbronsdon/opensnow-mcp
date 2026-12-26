@@ -1,0 +1,30 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.conorbronsdon/opensnow-mcp",
+  "title": "OpenSnow MCP Server (unofficial)",
+  "description": "Unofficial OpenSnow server: snow forecasts, resort reports, Daily Snow, alerts. Needs a partner key.",
+  "repository": {
+    "url": "https://github.com/conorbronsdon/opensnow-mcp",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@conorbronsdon/opensnow-mcp",
+      "version": "0.1.0",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "OPENSNOW_API_KEY",
+          "description": "OpenSnow partner API key. Request one at https://opensnow.com/api/start",
+          "isRequired": true,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

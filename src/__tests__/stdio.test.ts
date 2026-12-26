@@ -1,0 +1,59 @@
+/** Runs the built package the way an MCP client does. `npm test` builds it first. */
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { describe, expect, it } from "vitest";
+import { TOOLS } from "../tools.js";
+
+const root = new URL("../../", import.meta.url);
+const read = (name: string) => JSON.parse(readFileSync(new URL(name, root), "utf8"));
+const entry = fileURLToPath(new URL("dist/index.js", root));
+const pkg = read("package.json");
+
+// Nothing here may reach the network: this preload makes every fetch fail with the URL in its message.
+const preload = `data:text/javascript,${encodeURIComponent("globalThis.fetch = async (url) => { throw new TypeError('fetch failed ' + url, { cause: new Error(String(url)) }); }")}`;
+
+describe.each([
+  ["with a key", "dummy-key-123", "Could not reach api.opensnow.com"],
+  ["without a key", "", "OPENSNOW_API_KEY is not set"],
+])("built server %s", (_, key, message) => {
+  it("starts, lists its tools and fails calls cleanly", async () => {
+    const transport = new StdioClientTransport({ command: process.execPath, args: ["--import", preload, entry], env: { OPENSNOW_API_KEY: key }, stderr: "pipe" });
+    let stderr = "";
+    transport.stderr!.on("data", (chunk) => (stderr += chunk));
+    const client = new Client({ name: "test", version: "0" });
+    await client.connect(transport);
+    try {
+      expect(client.getServerVersion()).toMatchObject({ name: "opensnow-mcp", version: pkg.version });
+      expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(TOOLS.map((tool) => tool.name));
+      const result = await client.callTool({ name: "opensnow_snow_report", arguments: { location: "alta" } });
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result)).toContain(message);
+      expect(JSON.stringify(result) + stderr).not.toContain("dummy-key-123");
+    } finally {
+      await client.close();
+    }
+  });
+});
+
+it("handles its command-line flags", () => {
+  const run = (...args: string[]) => spawnSync(process.execPath, ["--import", preload, entry, ...args], { encoding: "utf8", env: { ...process.env, OPENSNOW_API_KEY: "dummy-key-123" } });
+  expect(run("--version").stdout.trim()).toBe(pkg.version);
+  expect(run("--help").status).toBe(0);
+  expect(run("--nope").status).toBe(2);
+  const check = run("--check");
+  expect(check.status).toBe(1);
+  expect(check.stdout).toContain("FAILED");
+  expect(check.stdout + check.stderr).not.toContain("dummy-key-123");
+});
+
+it("keeps the registry metadata in step with the package", () => {
+  const server = read("server.json");
+  expect(server.name).toBe(pkg.mcpName);
+  expect(server.version).toBe(pkg.version);
+  expect(server.packages[0]).toMatchObject({ identifier: pkg.name, version: pkg.version });
+  // The registry rejects longer descriptions.
+  expect(server.description.length).toBeLessThanOrEqual(100);
+});

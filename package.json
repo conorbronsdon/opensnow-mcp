@@ -1,0 +1,57 @@
+{
+  "name": "@conorbronsdon/opensnow-mcp",
+  "version": "0.1.0",
+  "description": "Unofficial, read-only MCP server for the OpenSnow partner API: snow forecasts, resort snow reports, Daily Snow posts, weather alerts and resort comparison. Bring your own API key.",
+  "type": "module",
+  "bin": {
+    "opensnow-mcp": "dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
+    "build": "npm run clean && tsc -p tsconfig.build.json",
+    "lint": "tsc --noEmit",
+    "test": "npm run build && vitest run",
+    "start": "node dist/index.js",
+    "check": "node dist/index.js --check",
+    "prepublishOnly": "npm test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0",
+    "vitest": "^4.1.0"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "opensnow",
+    "snow",
+    "ski",
+    "snowboard",
+    "weather",
+    "forecast"
+  ],
+  "license": "MIT",
+  "author": "Conor Bronsdon",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/conorbronsdon/opensnow-mcp.git"
+  },
+  "homepage": "https://github.com/conorbronsdon/opensnow-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/conorbronsdon/opensnow-mcp/issues"
+  },
+  "mcpName": "io.github.conorbronsdon/opensnow-mcp"
+}
