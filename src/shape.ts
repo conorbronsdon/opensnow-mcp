@@ -149,7 +149,7 @@ export function shapeSnowForecast(data: SnowForecastData, units: Units, includeH
       ...amounts(entry),
     })),
     day_and_night: data.forecast_semi_daily.map((period) => ({ ...weather(period), snow: amounts(period) })),
-    ...(data.forecast_semi_daily.some((period) => period.precip_snow) &&
+    ...(data.forecast_semi_daily.some((period) => period.precip_snow || period.precip_snow_max) &&
       periodsAreTotals(data) !== true && {
         day_and_night_warning:
           "The day_and_night snow amounts could not be confirmed as totals. They may be hourly rates. Use ski_days for amounts.",
@@ -296,7 +296,7 @@ export interface CompareEntry {
 export function shapeComparison(entries: CompareEntry[], failed: { location: string; error: string }[], options: { units: Units; rankBy: RankBy; now: Date }) {
   // A total with days missing looks smaller than it is. Rank only resorts that have every day up to the longest forecast.
   const rankedDays = Math.max(0, ...entries.map(({ forecast }) => unbrokenDays(forecast) ?? 0));
-  const firstDates = new Set(entries.flatMap(({ forecast }) => firstSkiDate(forecast) ?? []));
+  const firstDates = entries.filter(({ forecast }) => forecast.forecast_snow_daily.length > 0).map(({ forecast }) => firstSkiDate(forecast));
   const rows = entries.map(({ forecast, report }) => {
     const days = forecast.forecast_snow_daily.map(skiDay);
     const best = days.reduce<(typeof days)[number] | null>(
@@ -339,8 +339,8 @@ export function shapeComparison(entries: CompareEntry[], failed: { location: str
     units: unitLabels(options.units),
     ranked_by: options.rankBy,
     ...(options.rankBy !== "reported_24h" && { ranked_over_ski_days: rankedDays }),
-    ...(firstDates.size > 1 && {
-      dates_warning: "These forecasts do not all start on the same date. Compare matching days in ski_days before choosing.",
+    ...((new Set(firstDates).size > 1 || firstDates.includes(null)) && {
+      dates_warning: "These forecasts may not all start on the same date. Compare matching days in ski_days before choosing.",
     }),
     resorts: rows.map(({ value, notRanked, row }) => ({
       // Equal amounts share a rank.

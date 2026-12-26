@@ -121,8 +121,9 @@ describe("opensnow_snow_forecast", () => {
     expect(data).not.toHaveProperty("day_and_night_warning");
   });
 
-  const night = (precip_snow: number | null) => period("Sat 10", "night", { display_at: "2026-01-11T01:00:00Z", precip_snow });
-  const day = (precip_snow: number | null) => period("Sun 11", "day", { precip_snow });
+  const only = (precip_snow: number | null) => ({ precip_snow, precip_snow_min: precip_snow, precip_snow_max: precip_snow });
+  const night = (amount: number | null) => period("Sat 10", "night", { display_at: "2026-01-11T01:00:00Z", ...only(amount) });
+  const day = (amount: number | null) => period("Sun 11", "day", only(amount));
   const dayBefore = (precip_snow: number) => period("Sat 10", "day", { display_at: "2026-01-10T13:00:00Z", precip_snow });
   it.each([
     ["totals", 12, [night(6), day(6)], false],
@@ -134,6 +135,7 @@ describe("opensnow_snow_forecast", () => {
     ["rates that miss by a wide margin the other way", 1, [night(6), day(6)], true],
     ["no snow", 0, [night(0), day(0)], false],
     ["no day and night amounts", 12, [night(null), day(null)], false],
+    ["none expected, but some possible", 0, [night(0), period("Sun 11", "day", { precip_snow: 0, precip_snow_max: 2 })], true],
   ])("warns unless day and night amounts are confirmed totals: %s", async (_, total, semi, warns) => {
     const { call } = await connect({ "/forecast/snow-detail/alta": forecast("alta", "Alta", { forecast_snow_daily: [snowTotal("Sun 11", total)], forecast_semi_daily: semi }) });
     const { data } = await call("opensnow_snow_forecast", { location: "alta" });
@@ -261,13 +263,20 @@ describe("opensnow_compare_resorts", () => {
   it.each([
     ["the same date in two time zones", "2026-01-11T23:00:00Z", "America/New_York", false],
     ["a window that has already moved to the next day", "2026-01-12T23:00:00Z", "America/New_York", true],
-    ["no time zone", "2026-01-12T23:00:00Z", null, false],
-    ["an unknown time zone", "2026-01-12T23:00:00Z", "Mars/Base", false],
+    ["no time zone, so nobody can tell", "2026-01-11T23:00:00Z", null, true],
+    ["an unknown time zone", "2026-01-11T23:00:00Z", "Mars/Base", true],
   ])("warns when forecasts start on different dates: %s", async (_, display_at, timezone, warns) => {
     // Steady's first ski day ends 2026-01-12T01:00Z, which is January 11 in Denver.
     const { call } = await connect({ ...three, "/forecast/snow-detail/spike": forecast("spike", "Spike", { timezone, forecast_snow_daily: [{ ...snowTotal("D1", 5), display_at }] }) });
     const { data } = await call("opensnow_compare_resorts", { locations: ["spike", "steady"], include_reports: false });
     expect("dates_warning" in data).toBe(warns);
+  });
+
+  it("warns when no forecast has a usable date", async () => {
+    const undated = { ...days(1, 2, 3), timezone: null };
+    const { call } = await connect({ "/forecast/snow-detail/spike": forecast("spike", "Spike", undated), "/forecast/snow-detail/steady": forecast("steady", "Steady", undated) });
+    const { data } = await call("opensnow_compare_resorts", { locations: ["spike", "steady"], include_reports: false });
+    expect(data).toHaveProperty("dates_warning");
   });
 
   it("reports gusts, rain, links and the short report", async () => {

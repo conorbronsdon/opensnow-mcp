@@ -88,7 +88,7 @@ Results include the place's name so the assistant can confirm it found the right
 ## Reading the numbers
 
 - **A ski day is not a calendar day.** OpenSnow counts the night before plus that day. Six inches on Saturday night and three on Sunday make Sunday a 9-inch ski day.
-- **`null` means not reported.** The server never turns it into zero, and `opensnow_compare_resorts` lists such resorts last, without a rank. It does the same when a resort is missing part of its forecast.
+- **`null` means not reported.** The server never turns it into zero, and `opensnow_compare_resorts` lists such resorts last, without a rank. It does the same when a resort is missing forecast days that the others have, and says how many ski days the ranking covers.
 - **Snow reports come from the resort.** `report_age_hours` shows how old each one is.
 - **There is no powder score.** Rankings use OpenSnow's own snowfall numbers, and you can see every number behind them.
 - **Snowfall is treated as a total for its period.** The API docs label every amount "in/h", even the ones they describe as totals. `--check` tests this against live data, and `opensnow_snow_forecast` adds a warning whenever the day and night amounts can't be confirmed against the ski-day totals.
