@@ -1,0 +1,188 @@
+/**
+ * HTTP for the free public sources: Open-Meteo, the US National Weather Service
+ * and the USDA's SNOTEL stations. None of them needs a key. This client is never
+ * given the OpenSnow key, so it cannot send it anywhere.
+ */
+import { z } from "zod";
+import { OpenSnowError } from "./errors.js";
+import type { Place } from "./ski-areas.js";
+
+/** Open-Meteo's names for the weather models used, and who runs them. */
+export const MODELS = {
+  gfs_seamless: "GFS (US)",
+  ecmwf_ifs025: "ECMWF (Europe)",
+  icon_seamless: "ICON (Germany)",
+  gem_seamless: "GEM (Canada)",
+} as const;
+export type Model = keyof typeof MODELS;
+export const MODEL_IDS = Object.keys(MODELS) as Model[];
+
+/** One day more than is shown, because the first ski day in the data starts partway through. */
+const PAST_DAYS = 15;
+const FORECAST_DAYS = 8;
+const HOUR_S = 3_600;
+
+const series = z.array(z.number().nullable());
+const Forecast = z.object({
+  utc_offset_seconds: z.number(),
+  hourly_units: z.record(z.string(), z.string()),
+  hourly: z.object({ time: z.array(z.number()).min(1) }).catchall(series),
+});
+type ForecastData = z.output<typeof Forecast>;
+
+/** Hourly values by model. A model that returned nothing for a place is left out. */
+export interface HourlyForecast {
+  /** Unix seconds at the END of each hour. Amounts are for the hour before it. */
+  time: number[];
+  offset: number;
+  values: Partial<Record<Model, Record<string, (number | null)[]>>>;
+}
+
+const Alerts = z.object({
+  features: z.array(
+    z.object({
+      properties: z.object({
+        event: z.string(),
+        headline: z.string().nullish(),
+        severity: z.string().nullish(),
+        status: z.string().nullish(),
+        onset: z.string().nullish(),
+        ends: z.string().nullish(),
+        expires: z.string().nullish(),
+        description: z.string().nullish(),
+        web: z.string().nullish(),
+      }),
+    }),
+  ),
+});
+export type AlertFacts = z.output<typeof Alerts>["features"][number]["properties"];
+
+const Snotel = z.array(
+  z.object({
+    stationTriplet: z.string(),
+    data: z.array(
+      z.object({
+        stationElement: z.object({ elementCode: z.string(), storedUnitCode: z.string() }),
+        values: z.array(z.object({ date: z.string(), value: z.number().nullish() })),
+      }),
+    ),
+  }),
+);
+/** Snow depth in inches by date, for each station id. */
+export type SnowDepths = Map<string, Map<string, number>>;
+
+export interface PublicClientOptions {
+  version: string;
+  fetch?: typeof fetch;
+  timeoutMs?: number;
+}
+
+export class PublicClient {
+  readonly #fetch: typeof fetch;
+  readonly #timeoutMs: number;
+  readonly #userAgent: string;
+
+  constructor(options: PublicClientOptions) {
+    this.#fetch = options.fetch ?? fetch;
+    this.#timeoutMs = options.timeoutMs ?? 20_000;
+    this.#userAgent = `opensnow-mcp/${options.version}`;
+  }
+
+  /** About two weeks back and a week ahead, in the order of `places`. One request. */
+  async forecast(places: Place[]): Promise<HourlyForecast[]> {
+    const fields = Object.keys(UNITS);
+    const url = new URL("https://api.open-meteo.com/v1/forecast");
+    const query = {
+      latitude: places.map((place) => place.latitude).join(","),
+      longitude: places.map((place) => place.longitude).join(","),
+      elevation: places.map((place) => place.forecast_m).join(","),
+      hourly: fields.join(","),
+      models: MODEL_IDS.join(","),
+      past_days: String(PAST_DAYS),
+      forecast_days: String(FORECAST_DAYS),
+      timezone: places.map(() => "auto").join(","),
+      timeformat: "unixtime",
+    };
+    for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
+    // A single place comes back on its own instead of in a list.
+    const body = await this.#get("Open-Meteo", url, z.union([z.array(Forecast), Forecast.transform((one) => [one])]));
+    if (body.length !== places.length) throw unexpected("Open-Meteo", "number of places");
+    return body.map((data) => byModel(data));
+  }
+
+  /** Active alerts at a point. Null where the service does not cover it. */
+  async alerts(place: Place): Promise<AlertFacts[] | null> {
+    const url = new URL("https://api.weather.gov/alerts/active");
+    url.searchParams.set("point", `${place.latitude.toFixed(4)},${place.longitude.toFixed(4)}`);
+    try {
+      const { features } = await this.#get("The National Weather Service", url, Alerts);
+      return features.map((feature) => feature.properties).filter((alert) => alert.status === "Actual");
+    } catch (error) {
+      // It answers 400 for points outside the US.
+      if (error instanceof OpenSnowError && error.kind === "bad_request") return null;
+      throw error;
+    }
+  }
+
+  /** Daily snow depth at SNOTEL stations, from `from` to `to` (YYYY-MM-DD). One request. */
+  async snowDepths(stations: string[], from: string, to: string): Promise<SnowDepths> {
+    const url = new URL("https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/data");
+    const query = { stationTriplets: stations.join(","), elements: "SNWD", duration: "DAILY", beginDate: from, endDate: to };
+    for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
+    const depths: SnowDepths = new Map();
+    for (const { stationTriplet, data } of await this.#get("The USDA SNOTEL service", url, Snotel)) {
+      const depth = data.find(({ stationElement }) => stationElement.elementCode === "SNWD");
+      if (!depth) continue;
+      if (depth.stationElement.storedUnitCode !== "in") throw unexpected("The USDA SNOTEL service", "units");
+      depths.set(stationTriplet, new Map(depth.values.flatMap(({ date, value }) => (value == null ? [] : [[date.slice(0, 10), value] as const]))));
+    }
+    return depths;
+  }
+
+  async #get<T extends z.ZodType>(source: string, url: URL, schema: T): Promise<z.output<T>> {
+    let response: Response;
+    let text: string;
+    try {
+      response = await this.#fetch(url, { headers: { accept: "application/json", "user-agent": this.#userAgent }, redirect: "error", signal: AbortSignal.timeout(this.#timeoutMs) });
+      text = await response.text();
+    } catch (error) {
+      throw error instanceof Error && error.name === "TimeoutError"
+        ? new OpenSnowError("timeout", `${source} did not answer within ${this.#timeoutMs / 1000} seconds.`)
+        : new OpenSnowError("network", `Could not reach ${url.host}.`);
+    }
+    if (response.status === 429) throw new OpenSnowError("rate_limited", `${source} is limiting requests from this network (429). Try again in an hour.`);
+    if (!response.ok) throw new OpenSnowError(response.status >= 500 ? "server" : "bad_request", `${source} returned ${response.status}.`);
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      throw unexpected(source, "JSON");
+    }
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) throw unexpected(source, "format");
+    return parsed.data;
+  }
+}
+
+const unexpected = (source: string, what: string) =>
+  new OpenSnowError("bad_response", `${source} sent an unexpected ${what}. It may have changed; please report this at https://github.com/conorbronsdon/opensnow-mcp/issues.`);
+
+/** The hourly fields asked for, and the unit each must come back in. */
+const UNITS: Record<string, string> = { snowfall: "cm", rain: "mm", temperature_2m: "°C", wind_gusts_10m: "km/h" };
+
+/** Checks everything the arithmetic later depends on: units, lengths, and hours with no gaps. */
+function byModel({ hourly: { time, ...hourly }, hourly_units, utc_offset_seconds }: ForecastData): HourlyForecast {
+  if (time.some((at, index) => index > 0 && at - time[index - 1]! !== HOUR_S)) throw unexpected("Open-Meteo", "gap in time");
+  const values: HourlyForecast["values"] = {};
+  for (const model of MODEL_IDS) {
+    const found = Object.entries(UNITS).map(([field, unit]) => {
+      const name = `${field}_${model}`;
+      const list = hourly[name] as (number | null)[] | undefined;
+      if (list && (list.length !== time.length || hourly_units[name] !== unit)) throw unexpected("Open-Meteo", "length or unit");
+      return [field, list ?? time.map(() => null)] as const;
+    });
+    if (found.some(([field, list]) => field === "snowfall" && list.some((value) => value !== null))) values[model] = Object.fromEntries(found);
+  }
+  if (Object.keys(values).length === 0) throw unexpected("Open-Meteo", "answer with no snowfall");
+  return { time, offset: utc_offset_seconds, values };
+}

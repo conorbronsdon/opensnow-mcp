@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { describe, expect, it } from "vitest";
+import { PUBLIC_TOOLS } from "../public-tools.js";
 import { TOOLS } from "../tools.js";
 
 const root = new URL("../../", import.meta.url);
@@ -16,9 +17,9 @@ const pkg = read("package.json");
 const preload = `data:text/javascript,${encodeURIComponent("globalThis.fetch = async (url) => { throw new TypeError('fetch failed ' + url, { cause: new Error(String(url)) }); }")}`;
 
 describe.each([
-  ["with a key", "dummy-key-123", "Could not reach api.opensnow.com"],
-  ["without a key", "", "OPENSNOW_API_KEY is not set"],
-])("built server %s", (_, key, message) => {
+  ["with a key", "dummy-key-123", [...TOOLS, ...PUBLIC_TOOLS], "opensnow_snow_report", "Could not reach api.opensnow.com"],
+  ["without a key", "", PUBLIC_TOOLS, "snow_forecast", "Could not reach api.open-meteo.com"],
+])("built server %s", (_, key, tools, name, message) => {
   it("starts, lists its tools and fails calls cleanly", async () => {
     const transport = new StdioClientTransport({ command: process.execPath, args: ["--import", preload, entry], env: { OPENSNOW_API_KEY: key }, stderr: "pipe" });
     let stderr = "";
@@ -27,8 +28,8 @@ describe.each([
     await client.connect(transport);
     try {
       expect(client.getServerVersion()).toMatchObject({ name: "opensnow-mcp", version: pkg.version });
-      expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(TOOLS.map((tool) => tool.name));
-      const result = await client.callTool({ name: "opensnow_snow_report", arguments: { location: "alta" } });
+      expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(tools.map((tool) => tool.name));
+      const result = await client.callTool({ name, arguments: { location: "alta" } });
       expect(result.isError).toBe(true);
       expect(JSON.stringify(result)).toContain(message);
       expect(JSON.stringify(result) + stderr).not.toContain("dummy-key-123");
@@ -59,6 +60,7 @@ it("reads saved resorts from the environment", async () => {
   const key = { OPENSNOW_API_KEY: "dummy-key-123" };
   expect(await ask([], key, "opensnow_morning_report")).toContain("No favorite resorts");
   expect(await ask([], { ...key, OPENSNOW_FAVORITES: "alta", OPENSNOW_WATCH: "vail" }, "opensnow_morning_report")).toMatch(/alta: Could not reach.*vail: Could not reach/);
+  expect(await ask([], { OPENSNOW_FAVORITES: "Not A Resort; Nor This, Either" }, "snow_morning_report")).toMatch(/Not A Resort: No ski area.*Nor This, Either: No ski area/);
 });
 
 it("handles its command-line flags", () => {

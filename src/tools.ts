@@ -2,6 +2,7 @@ import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { OpenSnowClient, Units } from "./client.js";
 import { OpenSnowError } from "./errors.js";
+import type { PublicClient } from "./public-client.js";
 import { slugCandidates } from "./location.js";
 import type { CompareEntry } from "./shape.js";
 import { shapeAlerts, shapeComparison, shapeDailySnow, shapeMorningReport, shapePointForecast, shapeSnowForecast, shapeSnowReport } from "./shape.js";
@@ -14,6 +15,8 @@ export interface SavedPlaces {
 
 export interface ToolContext {
   client: OpenSnowClient;
+  /** Only the snow_ tools use this, and only this. */
+  publicData?: PublicClient;
   now: () => Date;
   saved: SavedPlaces;
 }
@@ -30,8 +33,8 @@ export interface Tool {
 /** Every tool is a GET. MCP's defaults for omitted hints are the unsafe values, so all four are set. */
 const READ_ONLY: ToolAnnotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
 
-const CONCURRENCY = 4;
-const MAX_PLACES = 10;
+export const CONCURRENCY = 4;
+export const MAX_PLACES = 10;
 
 const locationArg = z
   .union([z.string().min(1).max(200), z.number().int().positive()])
@@ -39,9 +42,9 @@ const locationArg = z
     'OpenSnow location: a slug ("alta", "aspenhighlands"), the page URL (opensnow.com/location/<slug>), or a numeric id. A plain name like "Aspen Highlands" is tried as a slug. Check the returned name is the place you meant.',
   );
 const dateArg = z.string().regex(/^\d{4}-\d\d-\d\d$/, "Use YYYY-MM-DD").optional();
-const unitsArg = z.enum(["imperial", "metric"]).default("imperial").describe("imperial: in, °F, mph, ft. metric: cm, °C, km/h, m.");
+export const unitsArg = z.enum(["imperial", "metric"]).default("imperial").describe("imperial: in, °F, mph, ft. metric: cm, °C, km/h, m.");
 
-function tool<Shape extends z.ZodRawShape>(definition: {
+export function tool<Shape extends z.ZodRawShape>(definition: {
   name: string;
   title: string;
   description: string;
@@ -232,12 +235,12 @@ function dedupeKey(location: string | number): string {
 const nothingFound = (failed: { location: string; error: string }[]) =>
   new OpenSnowError("not_found", `No forecast for any of these. ${failed.map((failure) => `${failure.location}: ${failure.error}`).join(" | ")}`);
 
-function reportFailure(error: unknown): { error: string } {
+export function reportFailure(error: unknown): { error: string } {
   if (!(error instanceof OpenSnowError) || error.isKeyProblem) throw error;
   return { error: error.message };
 }
 
-async function forEachLimit<T>(items: T[], limit: number, work: (item: T, index: number) => Promise<void>): Promise<void> {
+export async function forEachLimit<T>(items: T[], limit: number, work: (item: T, index: number) => Promise<void>): Promise<void> {
   let next = 0;
   const worker = async () => {
     while (next < items.length) {

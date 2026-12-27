@@ -1,13 +1,14 @@
 {
   "name": "@conorbronsdon/opensnow-mcp",
-  "version": "0.1.0",
-  "description": "Unofficial, read-only MCP server for the OpenSnow partner API: snow forecasts, resort snow reports, Daily Snow posts, weather alerts and resort comparison. Bring your own API key.",
+  "version": "0.2.0",
+  "description": "Snow forecasts, recent snow and storms for your favorite ski resorts, for AI agents. Works with no key on free public data, and adds the OpenSnow API if you have a partner key. Unofficial and read-only.",
   "type": "module",
   "bin": {
     "opensnow-mcp": "dist/index.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "data"
   ],
   "publishConfig": {
     "access": "public"

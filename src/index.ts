@@ -5,12 +5,13 @@ import { runCheck } from "./check.js";
 import { OpenSnowClient } from "./client.js";
 import { DEMO_NOTICE, DEMO_SAVED, demoFetch } from "./demo.js";
 import { MISSING_KEY_MESSAGE } from "./errors.js";
+import { PublicClient } from "./public-client.js";
 import { createServer } from "./server.js";
 import { placeList } from "./settings.js";
 
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
 
-const USAGE = `opensnow-mcp ${version}: unofficial, read-only MCP server for the OpenSnow API
+const USAGE = `opensnow-mcp ${version}: snow forecasts for AI agents. Unofficial and read-only
 
   opensnow-mcp                  run the MCP server on stdio
   opensnow-mcp --demo           run it with made-up data: no key, no network
@@ -19,8 +20,9 @@ const USAGE = `opensnow-mcp ${version}: unofficial, read-only MCP server for the
   opensnow-mcp --help
 
 Settings (environment variables):
-  OPENSNOW_API_KEY     your OpenSnow partner API key
-  OPENSNOW_FAVORITES   resorts for the morning report, for example alta,snowbird
+  OPENSNOW_API_KEY     optional: your OpenSnow partner API key. Without it, the
+                       server uses free public weather sources
+  OPENSNOW_FAVORITES   resorts for the morning report, for example Alta,Snowbird
   OPENSNOW_WATCH       farther resorts to mention only when a storm is coming`;
 
 async function main(): Promise<void> {
@@ -53,10 +55,10 @@ async function main(): Promise<void> {
     return;
   }
 
-  // Start without a key anyway, so clients and directories can still list the tools.
-  if (!apiKey.trim()) console.error(MISSING_KEY_MESSAGE);
+  const publicOnly = !apiKey.trim();
+  if (publicOnly) console.error("No OPENSNOW_API_KEY, so using free public sources only.");
   const saved = { favorites: placeList(process.env.OPENSNOW_FAVORITES), watch: placeList(process.env.OPENSNOW_WATCH) };
-  await createServer(client, version, { saved }).connect(new StdioServerTransport());
+  await createServer(client, version, { saved, publicData: new PublicClient({ version }), publicOnly }).connect(new StdioServerTransport());
 }
 
 main().catch((error: unknown) => {

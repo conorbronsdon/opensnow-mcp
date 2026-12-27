@@ -2,7 +2,7 @@
 
 # opensnow-mcp
 
-Snow forecasts, resort snow reports and Daily Snow posts from the OpenSnow API, for AI agents. Read-only and unofficial.
+Snow forecasts for your favorite ski resorts, for AI agents. Works with no key on free public data, and adds OpenSnow if you have a partner key. Read-only and unofficial.
 
 [![GitHub stars](https://img.shields.io/github/stars/conorbronsdon/opensnow-mcp?style=social)](https://github.com/conorbronsdon/opensnow-mcp)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
@@ -14,23 +14,87 @@ Snow forecasts, resort snow reports and Daily Snow posts from the OpenSnow API, 
 
 ---
 
-![Terminal recording of a morning report in demo mode: two favorite resorts ranked by snow over the next two days, two places with a storm coming, and a wind alert. All of the data is made up.](docs/demo.gif)
+![Terminal recording of an OpenSnow morning report in demo mode: two favorite resorts ranked by snow over the next two days, two places with a storm coming, and a wind alert. All of the data is made up.](docs/demo.gif)
 
-An MCP server for the [OpenSnow API](https://opensnow.com/api/). Get your mountains into your morning briefing, or ask your assistant things like:
+Get your mountains into your morning briefing, or ask your assistant things like:
 
 - "How do my mountains look for the next two days? Any storms worth chasing?"
-- "Alta, Snowbird or Brighton this weekend?"
-- "How much snow is Steamboat getting, and will it be windy?"
-- "What does the Colorado forecaster say about the next storm?"
+- "Stevens or Crystal: which gets more snow by Sunday?"
+- "Is Revelstoke or Fernie getting anything big in the next week?"
+- "How much has it snowed at Alta in the last two weeks?"
 - "Any winter storm warnings at Kirkwood or Palisades?"
 
-> [!IMPORTANT]
-> **You need your own OpenSnow API key.** OpenSnow gives API access only to commercial partners, so a regular OpenSnow subscription is not enough. [Request access here](https://opensnow.com/api/start). Without a key, see [servers that need no key](docs/prior-art.md#servers-that-need-no-opensnow-key).
+## Setup
 
-> [!NOTE]
-> **Version 0.1 has not been run against the live API.** It is built from OpenSnow's published route documentation and tested with synthetic data in that format. If you have a key, `--check` (below) tests every route this server uses. Please [open an issue](https://github.com/conorbronsdon/opensnow-mcp/issues) with what it prints. It never prints your key.
+You need [Node](https://nodejs.org/) 22 or later. You don't need a key. Add this to your MCP client's config, with your own resorts. It works for Claude Desktop (`claude_desktop_config.json`) and Claude Code (`.mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "snow": {
+      "command": "npx",
+      "args": ["-y", "https://github.com/conorbronsdon/opensnow-mcp/releases/download/v0.2.0/opensnow-mcp-0.2.0.tgz"],
+      "env": {
+        "OPENSNOW_FAVORITES": "Stevens Pass; Crystal Mountain, Washington",
+        "OPENSNOW_WATCH": "Revelstoke; Fernie"
+      }
+    }
+  }
+}
+```
+
+Then ask for your morning snow report.
+
+| Setting | What it does |
+|---|---|
+| `OPENSNOW_FAVORITES` | Up to 10 resorts you ski often. The morning report ranks them |
+| `OPENSNOW_WATCH` | Up to 10 farther resorts. The morning report describes them only when a storm is coming |
+| `OPENSNOW_API_KEY` | Optional. An OpenSnow partner API key, which adds [the OpenSnow tools](#with-an-opensnow-key) |
+
+Separate resorts with semicolons, or with commas if no name contains one.
 
 ## Tools
+
+These need no key and cover ski areas worldwide:
+
+| Tool | What it answers |
+|---|---|
+| `snow_morning_report` | Your saved resorts in one call: best snow over the next few days, the last 3, 7 and 14 days, storms in the next week, US weather alerts |
+| `snow_forecast` | One place in detail: snow, rain, wind and temperature for 7 days, and snow for each of the last 14 |
+| `find_ski_area` | Which ski area a name means, from a built-in list |
+
+Every tool only reads data.
+
+### Where the free data comes from
+
+| Source | Gives | Covers |
+|---|---|---|
+| [Open-Meteo](https://open-meteo.com/) | Forecasts from four weather models: GFS (US), ECMWF (Europe), ICON (Germany) and GEM (Canada) | Worldwide |
+| [National Weather Service](https://www.weather.gov/) | Weather alerts, including avalanche warnings it relays | US |
+| [USDA SNOTEL](https://www.nrcs.usda.gov/) | Measured snow depth, where a station is close to the resort | Western US and Alaska |
+| [OpenStreetMap](https://www.openstreetmap.org/copyright) | The built-in list of ski areas, with their lift heights | Worldwide |
+
+This is not OpenSnow's forecast, and it has no lift, terrain or resort snow reports. Open-Meteo's free service is for [non-commercial use](https://open-meteo.com/en/terms).
+
+### Reading the free numbers
+
+- **Every amount has a range.** `expected` is the middle of the four models, and `low` and `high` are the lowest and highest. A wide range means they disagree.
+- **Storms are `likely` or `possible`.** Likely means the middle of the models reaches 12 inches (30 cm) in 7 days. Possible means at least one model does.
+- **Forecasts are for halfway up the lifts.** Every result says the height it used. For another height, give a point instead of a name: `Upper Bowl = 47.745 -121.089 1700m`.
+- **Past snow is modeled, not measured.** `measured_snow_depth` is a real reading. Snow settles, so the change in depth is less than what fell.
+- **No alert source outside the US.** Those places are listed under `not_checked`, not shown as having no alerts.
+
+## Morning report
+
+Add a line like this to the prompt that writes your daily briefing, or to a scheduled task:
+
+> Add a short snow section using snow_morning_report. Say which of my favorites has the best snow in the next two days and what fell recently. Mention a watched resort only if a storm is coming.
+
+You can ask for a different storm amount, and for favorites to be ranked over 1 to 5 days. For storms alone, say so.
+
+## With an OpenSnow key
+
+OpenSnow gives API access only to commercial partners, so a regular OpenSnow subscription is not enough. [Request access here](https://opensnow.com/api/start). Set the key as `OPENSNOW_API_KEY` to add these tools:
 
 | Tool | What it answers | API access level |
 |---|---|---|
@@ -42,65 +106,28 @@ An MCP server for the [OpenSnow API](https://opensnow.com/api/). Get your mounta
 | `opensnow_point_forecast` | Weather at any coordinates and elevation. No snowfall amounts | 5 |
 | `opensnow_weather_alerts` | Active weather alerts for up to 50 places in one request | not documented |
 
-Every tool only reads data.
-
-## Try it without a key
-
-Demo mode runs the same tools on three made-up resorts. It needs no key and calls nothing. In Claude Code:
-
-```bash
-claude mcp add opensnow-demo -- npx -y https://github.com/conorbronsdon/opensnow-mcp/releases/download/v0.1.0/opensnow-mcp-0.1.0.tgz --demo
-```
-
-Then ask for your morning snow report. Every answer is marked as made-up data.
-
-## Setup
-
-You need [Node](https://nodejs.org/) 22 or later and an OpenSnow API key. Add this to your MCP client's config. It works for Claude Desktop (`claude_desktop_config.json`) and Claude Code (`.mcp.json`):
-
-```json
-{
-  "mcpServers": {
-    "opensnow": {
-      "command": "npx",
-      "args": ["-y", "https://github.com/conorbronsdon/opensnow-mcp/releases/download/v0.1.0/opensnow-mcp-0.1.0.tgz"],
-      "env": {
-        "OPENSNOW_API_KEY": "your-key",
-        "OPENSNOW_FAVORITES": "alta,snowbird",
-        "OPENSNOW_WATCH": "jackson-hole,whistler-blackcomb"
-      }
-    }
-  }
-}
-```
-
-| Setting | What it does |
-|---|---|
-| `OPENSNOW_API_KEY` | Required. Your OpenSnow partner API key |
-| `OPENSNOW_FAVORITES` | Up to 10 resorts you ski often, separated by commas. The morning report ranks them |
-| `OPENSNOW_WATCH` | Up to 10 farther resorts. The morning report describes them only when a storm is coming |
+> [!NOTE]
+> **The OpenSnow tools have not been run against the live API.** They are built from OpenSnow's published route documentation and tested with synthetic data in that format. If you have a key, please [open an issue](https://github.com/conorbronsdon/opensnow-mcp/issues) with what `--check` prints. It never prints your key.
 
 Test your key. This tries every route and lists what the key can use:
 
 ```bash
-OPENSNOW_API_KEY=your-key npx -y https://github.com/conorbronsdon/opensnow-mcp/releases/download/v0.1.0/opensnow-mcp-0.1.0.tgz --check
+OPENSNOW_API_KEY=your-key npx -y https://github.com/conorbronsdon/opensnow-mcp/releases/download/v0.2.0/opensnow-mcp-0.2.0.tgz --check
 ```
 
-In PowerShell: `$env:OPENSNOW_API_KEY = "your-key"; npx -y https://github.com/conorbronsdon/opensnow-mcp/releases/download/v0.1.0/opensnow-mcp-0.1.0.tgz --check`
+In PowerShell: `$env:OPENSNOW_API_KEY = "your-key"; npx -y https://github.com/conorbronsdon/opensnow-mcp/releases/download/v0.2.0/opensnow-mcp-0.2.0.tgz --check`
 
 It checks with Alta. To use another place, add its slug at the end.
 
-## Morning report
+To see these tools without a key, add `--demo`. It runs them on three made-up resorts, and marks every answer as made up:
 
-Add a line like this to the prompt that writes your daily briefing, or to a scheduled task:
+```bash
+claude mcp add opensnow-demo -- npx -y https://github.com/conorbronsdon/opensnow-mcp/releases/download/v0.2.0/opensnow-mcp-0.2.0.tgz --demo
+```
 
-> Add a short snow section using opensnow_morning_report. Say which of my favorites has the best snow in the next two days and what fell recently. Mention a watched resort only if a storm is coming.
+In `opensnow_morning_report`, a storm is 12 inches (30 cm) or more over about 5 days, and recent snow is what each resort reports. It uses 2 API requests per favorite, 1 per watched resort and 1 for alerts. A plain name can take 1 more, so slugs are cheapest.
 
-- A storm is 12 inches (30 cm) or more over the whole forecast, about 5 days. You can ask for a different amount, and for favorites to be ranked over 1 to 5 days.
-- Recent snow is what each resort reports for the last 24 hours, 72 hours, 5 days and season. OpenSnow's API has no two-week total.
-- It uses 2 API requests per favorite, 1 per watched resort and 1 for alerts. A plain name can take 1 more, so slugs are cheapest.
-
-## Naming a place
+### Naming a place for OpenSnow
 
 OpenSnow's API has no search. Give a tool any of these:
 
@@ -111,7 +138,7 @@ OpenSnow's API has no search. Give a tool any of these:
 
 Results include the place's name so the assistant can confirm it found the right one. Daily Snow regions work the same way, from `opensnow.com/dailysnow/<slug>`.
 
-## Reading the numbers
+### Reading the OpenSnow numbers
 
 - **A ski day is not a calendar day.** OpenSnow counts the night before plus that day. Six inches on Saturday night and three on Sunday make Sunday a 9-inch ski day.
 - **`null` means not reported.** The server never turns it into zero, and `opensnow_compare_resorts` lists such resorts last, without a rank. It does the same when a resort is missing a number for any of the dates compared.
@@ -120,7 +147,7 @@ Results include the place's name so the assistant can confirm it found the right
 - **There is no powder score.** Rankings use OpenSnow's own snowfall numbers, and you can see every number behind them.
 - **Snowfall is treated as a total for its period.** The API docs label every amount "in/h", even the ones they describe as totals. `--check` tests this against live data, and `opensnow_snow_forecast` adds a warning whenever the day and night amounts can't be confirmed against the ski-day totals.
 
-## Terms of use
+### OpenSnow's terms
 
 Your key comes with OpenSnow's [API terms](https://support.opensnow.com/api/api-terms). Three of them matter most here:
 
@@ -128,12 +155,12 @@ Your key comes with OpenSnow's [API terms](https://support.opensnow.com/api/api-
 - **Don't resell or redistribute raw data.** This server runs locally with your own key and saves nothing to disk. Don't host it for other people.
 - **Don't train models on it, or rely on it alone for life-safety decisions.** It is not an avalanche forecast. Before going into the backcountry, check your avalanche center: [avalanche.org](https://avalanche.org) in the US or [avalanche.ca](https://avalanche.ca) in Canada.
 
-## Not included
+### Not included
 
 - **Map tiles.** `/maps/tiles` returns image tiles for a map, which an assistant can't read.
 - **StormNet.** Its docs don't show a response format, and it is offered as a separate API.
 - **`/forecast/detail`.** `opensnow_snow_forecast` covers the same 5 days in more detail.
-- **A built-in resort list.** OpenSnow doesn't publish one through the API, and its terms forbid scraping the site.
+- **A list of OpenSnow's slugs.** OpenSnow doesn't publish one through the API, and its terms forbid scraping the site.
 
 ## Development
 
@@ -142,7 +169,7 @@ git clone https://github.com/conorbronsdon/opensnow-mcp.git
 cd opensnow-mcp
 npm install
 npm run lint   # type-check
-npm test       # build, then run every test; nothing calls OpenSnow
+npm test       # build, then run every test; nothing uses the network
 ```
 
 [docs/prior-art.md](docs/prior-art.md) covers the other ski and snow MCP servers and what this one learned from them.
@@ -161,4 +188,4 @@ OpenSnow is a service of Cloudnine Weather, Inc., which owns its name and marks.
 
 ## License
 
-[MIT](LICENSE), for the code. OpenSnow's data stays under OpenSnow's terms.
+[MIT](LICENSE), for the code. The ski-area list in [data/](data/README.md) is © OpenStreetMap contributors, under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/). Forecast data stays under each source's terms.
