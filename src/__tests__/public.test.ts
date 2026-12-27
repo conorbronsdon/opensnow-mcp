@@ -247,6 +247,14 @@ describe("snow_morning_report", () => {
     expect(onlyWatched.data.favorites).toEqual({ error: expect.stringContaining("See failed") });
   });
 
+  it("shows a place with no data as unknown beside one that has it", async () => {
+    const empty = openMeteo();
+    for (const name of Object.keys(empty.hourly)) if (name !== "time") empty.hourly[name] = empty.hourly[name]!.map(() => null);
+    const { data } = await morning({ forecast: () => json([empty, openMeteo({ all: { "2026-01-11T12": 5 } })]) });
+    expect(data.favorites.resorts.map((row: { rank: number; name: string }) => [row.rank, row.name])).toEqual([[1, "B"], [null, "A"]]);
+    expect(names(data.storms.unknown)).toEqual(["A"]);
+  });
+
   it("explains itself when nothing is saved, or too much is", async () => {
     expect(await (await connect()).call("snow_morning_report")).toMatchObject({ isError: true, text: expect.stringContaining("OPENSNOW_FAVORITES") });
     const many = Array.from({ length: 11 }, (_, i) => `P${i} = ${i} 0 1000m`);
@@ -347,6 +355,13 @@ describe("finding a ski area", () => {
 
   it("asks instead of guessing between two", () => {
     expect(() => resolvePlace("Crystal Mountain")).toThrow(/matches \d+ ski areas: .*Michigan.*Washington/);
+    // Only Washington's is also listed under this name, but both could be meant.
+    expect(() => resolvePlace("Crystal Mountain Resort")).toThrow(/matches \d+ ski areas: .*Michigan.*Washington/);
+  });
+
+  it("lets the exact name settle it once the region is known, or when all are in one spot", () => {
+    expect(findSkiAreas("Bluewood").map((place) => place.name)).toEqual(["Bluewood"]);
+    expect(findSkiAreas("Bluewood Ski Area Washington").map((place) => place.name)).toEqual(["Bluewood Ski Area"]);
   });
 
   it("does not match on words like mountain or resort alone", () => {

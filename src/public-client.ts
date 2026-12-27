@@ -107,7 +107,10 @@ export class PublicClient {
     // A single place comes back on its own instead of in a list.
     const body = await this.#get("Open-Meteo", url, z.union([z.array(Forecast), Forecast.transform((one) => [one])]));
     if (body.length !== places.length) throw unexpected("Open-Meteo", "number of places");
-    return body.map((data) => byModel(data));
+    const forecasts = body.map((data) => byModel(data));
+    // One place with no data shows as unknown. None with any means something is wrong.
+    if (forecasts.every(({ values }) => Object.keys(values).length === 0)) throw unexpected("Open-Meteo", "answer with no snowfall");
+    return forecasts;
   }
 
   /** Active alerts at a point. Null where the service does not cover it. */
@@ -183,6 +186,5 @@ function byModel({ hourly: { time, ...hourly }, hourly_units, utc_offset_seconds
     });
     if (found.some(([field, list]) => field === "snowfall" && list.some((value) => value !== null))) values[model] = Object.fromEntries(found);
   }
-  if (Object.keys(values).length === 0) throw unexpected("Open-Meteo", "answer with no snowfall");
   return { time, offset: utc_offset_seconds, values };
 }

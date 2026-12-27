@@ -132,9 +132,12 @@ for (let i = 0; i < missing.length; i += 100) {
 
 const title = ({ tags }) => tags["name:en"] ?? tags.int_name ?? tags["name:ja-Latn"] ?? tags.name;
 
+// "Engelberg-Titlis" and "Engelberg Titlis" are one resort.
+const plain = (area) => title(area).normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
 // The same resort can be mapped twice. Keep the one with more lifts.
 const near = (a, b) => Math.abs(a.point.lat - b.point.lat) < 0.05 && Math.abs(a.point.lon - b.point.lon) < 0.08;
-const distinct = places.filter((place) => !places.some((other) => other !== place && title(other.area) === title(place.area) && near(place, other) && (other.lifts > place.lifts || (other.lifts === place.lifts && key(other.area) < key(place.area)))));
+const distinct = places.filter((place) => !places.some((other) => other !== place && plain(other.area) === plain(place.area) && near(place, other) && (other.lifts > place.lifts || (other.lifts === place.lifts && key(other.area) < key(place.area)))));
 
 // Measured snow, where a USDA station is close and at a height that says something about the resort.
 const stations = await cached("stations", () => getJson("https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/stations?stationTriplets=*:*:SNTL&activeOnly=true"));
@@ -153,16 +156,18 @@ function nearestStation(point, base, top) {
   return close ? [close.id, close.name, close.height, Math.round(close.km)] : null;
 }
 
-const rows = distinct.map(({ area, lifts: count, point, ends }) => {
+const rows = distinct.flatMap(({ area, lifts: count, point, ends }) => {
   const { tags } = area;
   const levels = ends.map((end) => heights[at(end)]).filter(Number.isFinite);
+  // With no height there is no telling the mountain from the valley.
+  if (levels.length === 0) return [];
   const name = title(area);
   const others = [tags.name, tags.alt_name, tags["alt_name:en"], tags.short_name, tags.old_name, tags.official_name].flatMap((value) => value?.split(";") ?? []).map((value) => value.trim());
   const country = countryOf.get(key(area)) ?? "";
   const state = ["US", "CA"].includes(country) ? stateOf.get(key(area)) : undefined;
   const base = Math.round(Math.min(...levels));
   const top = Math.round(Math.max(...levels));
-  return [name, [...new Set(others)].filter((other) => other && other !== name), state?.name ?? "", state?.code ?? country, Number(point.lat.toFixed(4)), Number(point.lon.toFixed(4)), base, top, nearestStation(point, base, top)];
+  return [[name, [...new Set(others)].filter((other) => other && other !== name), state?.name ?? "", state?.code ?? country, Number(point.lat.toFixed(4)), Number(point.lon.toFixed(4)), base, top, nearestStation(point, base, top)]];
 });
 rows.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[4] - b[4]));
 writeFileSync("data/ski-areas.json", `[\n${rows.map((row) => JSON.stringify(row)).join(",\n")}\n]\n`);

@@ -80,19 +80,25 @@ const core = (name: string) => {
   return words.length ? words.join(" ") : name;
 };
 
-/** Ski areas matching a name, best kind of match first. Every one returned matched equally well. */
+/** Within about 30 km, so another name for the same resort or a part of it. */
+const nearby = (a: Place, b: Place) => Math.hypot(a.latitude - b.latitude, (a.longitude - b.longitude) * Math.cos((a.latitude * Math.PI) / 180)) < 0.27;
+
+/** Ski areas a name could mean. More than one means the name is not enough to tell them apart. */
 export function findSkiAreas(query: string): Place[] {
   entries ??= load();
   const words = simplify(query).split(" ").filter(Boolean);
   if (words.length === 0) return [];
   // Words at the end can say where it is: "crystal mountain washington".
-  for (const same of [(name: string, asked: string) => name === asked, (name: string, asked: string) => core(name) === core(asked)]) {
-    for (let used = words.length; used > 0; used--) {
-      const asked = words.slice(0, used).join(" ");
-      const where = words.slice(used);
-      const found = entries.filter((entry) => where.every((word) => entry.where.has(word)) && entry.names.some((name) => same(name, asked)));
-      if (found.length) return found.map(toPlace);
-    }
+  for (let used = words.length; used > 0; used--) {
+    const asked = words.slice(0, used).join(" ");
+    const where = words.slice(used);
+    const found = entries.filter((entry) => where.every((word) => entry.where.has(word)) && entry.names.some((name) => core(name) === core(asked)));
+    if (found.length === 0) continue;
+    // "Sugarloaf" is one resort's whole name and another's short one, so the exact
+    // name settles it only once the region is given or they are all in one spot.
+    const exact = found.filter((entry) => entry.names[0] === asked);
+    const settled = exact.length > 0 && (where.length > 0 || found.every((entry) => nearby(entry, exact[0]!)));
+    return (settled ? exact : found).map(toPlace);
   }
   const found = entries.filter((entry) =>
     entry.names.some((name) => {
