@@ -28,6 +28,8 @@ export const PUBLIC_CREDIT = {
   note: "Free public data. Not from OpenSnow, so do not credit it to OpenSnow.",
 };
 
+export const WEBSITE_NOTE = "website is the resort's own site as listed in OpenStreetMap, and can be out of date. Lift, terrain and open status are not in this data. If asked, check that site if you can browse, and say when you read it. If website is null, search for the resort's official site instead. Never guess the status or the address.";
+
 export interface PublicEntry {
   place: Place;
   forecast: HourlyForecast;
@@ -191,6 +193,7 @@ export function shapePublicMorning(
     const total = range(totals(days, dates), units);
     return {
       ...describe(place, units),
+      website: place.website,
       total,
       ski_days: dates.map((date) => dayRow(days, date, units)),
       recent_snow: history(days, today, units),
@@ -220,6 +223,7 @@ export function shapePublicMorning(
     units: unitLabels(units),
     how_to_read: `${RANGE_NOTE} ${HISTORY_NOTE}`,
     models: modelNames([...(favorites ?? []), ...watched]),
+    ...(near.length > 0 && { website_note: WEBSITE_NOTE }),
     ...(favorites && { favorites: near.length
       ? { dates_compared: dates, resorts: rows.map((row) => ({ rank: row.total.expected === null ? null : 1 + ranked.filter((other) => other > row.total.expected!).length, ...row })) }
       : { error: "No forecast for any favorite. See failed." } }),
@@ -249,6 +253,8 @@ export function shapePublicForecast({ place, forecast }: PublicEntry, alerts: Al
     ...describe(place, units),
     latitude: place.latitude,
     longitude: place.longitude,
+    website: place.website,
+    website_note: WEBSITE_NOTE,
     next_7_ski_days: range(totals(days, week), units),
     ski_days: week.map((date) => dayRow(days, date, units)),
     recent_snow: { ...history(days, today, units), by_ski_day: span(addDays(today, -HISTORY_DAYS), HISTORY_DAYS).map((date) => ({ date, ...range(totals(days, [date]), units) })) },

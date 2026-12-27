@@ -4,7 +4,7 @@ import { shapeDiscussion } from "./discussion.js";
 import { OpenSnowError } from "./errors.js";
 import { shapePartsOfDay } from "./hourly.js";
 import { FREEZING_LEVEL, type PublicClient } from "./public-client.js";
-import { type AlertAnswer, HISTORY_DAYS, type PublicEntry, type PublicFailure, HEIGHT_CREDIT, PUBLIC_CREDIT, shapePublicForecast, shapePublicMorning, skiDateNow } from "./public-shape.js";
+import { type AlertAnswer, HISTORY_DAYS, type PublicEntry, type PublicFailure, HEIGHT_CREDIT, PUBLIC_CREDIT, WEBSITE_NOTE, shapePublicForecast, shapePublicMorning, skiDateNow } from "./public-shape.js";
 import { findSkiAreas, type Place, resolvePlace } from "./ski-areas.js";
 import { CONCURRENCY, forEachLimit, MAX_PLACES, reportFailure, type Tool, type ToolContext, tool, unitsArg } from "./tools.js";
 
@@ -99,7 +99,8 @@ export const PUBLIC_TOOLS: Tool[] = [
       return {
         credit: { text: "© OpenStreetMap contributors", link_url: "https://www.openstreetmap.org/copyright", licence: "ODbL", also: [HEIGHT_CREDIT], note: PUBLIC_CREDIT.note },
         matches: found.length,
-        ski_areas: found.slice(0, 20).map((place) => ({ location: locationFor(place), name: place.name, region: place.region, latitude: place.latitude, longitude: place.longitude, lowest_lift_m: place.base_m, highest_lift_m: place.top_m })),
+        website_note: WEBSITE_NOTE,
+        ski_areas: found.slice(0, 20).map((place) => ({ location: locationFor(place), name: place.name, region: place.region, latitude: place.latitude, longitude: place.longitude, lowest_lift_m: place.base_m, highest_lift_m: place.top_m, website: place.website })),
       };
     },
   }),

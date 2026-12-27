@@ -159,7 +159,39 @@ function nearestStation(point, base, top) {
   return close ? [close.id, close.name, close.height, Math.round(close.km)] : null;
 }
 
-const rows = distinct.map(({ area, lifts: count, point, ends }) => {
+// Social networks, link shorteners, directories and other sites that are not the resort's own.
+const NOT_OWN = ["facebook.com", "fb.com", "instagram.com", "twitter.com", "x.com", "youtube.com", "youtu.be", "tiktok.com", "vk.com", "tripadvisor.com", "wikipedia.org", "wikidata.org", "openstreetmap.org", "oma.sk", "bit.ly", "opensnow.com", "onthesnow.com", "onthesnow.sk", "holidayinfo.sk", "tourister.ru", "skisprungschanzen.com", "skinh.com", "snow.myswitzerland.com", "trailville.com", "wisconsintrailguide.com"];
+const TRACKING = /^(utm_.*|fbclid|gclid|msclkid|mc_cid|mc_eid|igshid)$/i;
+
+/** A clean http(s) link, or null. A broken one is dropped, not repaired. */
+function cleanLink(text) {
+  const link = text.trim();
+  if (!link || /\s/.test(link)) return null;
+  const full = /^[a-z][a-z\d+.-]*:/i.test(link) ? link : `https://${link}`;
+  let url;
+  try {
+    // Not URL.canParse: in Node 22 it starts refusing names like "nägelihof.ch" after many calls.
+    url = new URL(full);
+  } catch {
+    return null;
+  }
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || !/\.[a-z][a-z\d-]+$/.test(url.hostname)) return null;
+  if (NOT_OWN.some((host) => url.hostname === host || url.hostname.endsWith(`.${host}`))) return null;
+  for (const name of [...url.searchParams.keys()]) if (TRACKING.test(name)) url.searchParams.delete(name);
+  if (/\butm_/i.test(url.hash)) url.hash = "";
+  return url.href;
+}
+
+const ownWebsite = ({ tags }) => [tags.website, tags["contact:website"], tags.url].flatMap((value) => value?.split(";") ?? []).map(cleanLink).find(Boolean) ?? null;
+
+/** The area's own site, or the one on a dropped copy of it. Never matched by name alone: two resorts are called Crystal Mountain. */
+function websiteOf(place) {
+  const copies = measured.filter((other) => !distinct.includes(other) && plain(other.area) === plain(place.area) && near(place, other));
+  return [place, ...copies].map(({ area }) => ownWebsite(area)).find(Boolean) ?? null;
+}
+
+const rows = distinct.map((place) => {
+  const { area, point, ends } = place;
   const { tags } = area;
   const levels = ends.map((end) => heights[at(end)]);
   const name = title(area);
@@ -168,8 +200,8 @@ const rows = distinct.map(({ area, lifts: count, point, ends }) => {
   const state = ["US", "CA"].includes(country) ? stateOf.get(key(area)) : undefined;
   const base = Math.round(Math.min(...levels));
   const top = Math.round(Math.max(...levels));
-  return [name, [...new Set(others)].filter((other) => other && other !== name), state?.name ?? "", state?.code ?? country, Number(point.lat.toFixed(4)), Number(point.lon.toFixed(4)), base, top, nearestStation(point, base, top)];
+  return [name, [...new Set(others)].filter((other) => other && other !== name), state?.name ?? "", state?.code ?? country, Number(point.lat.toFixed(4)), Number(point.lon.toFixed(4)), base, top, nearestStation(point, base, top), websiteOf(place)];
 });
 rows.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[4] - b[4]));
 writeFileSync("data/ski-areas.json", `[\n${rows.map((row) => JSON.stringify(row)).join(",\n")}\n]\n`);
-console.log(`wrote ${rows.length} ski areas; ${rows.filter((row) => !row[3]).length} without a country, ${rows.filter((row) => row[8]).length} near a SNOTEL station`);
+console.log(`wrote ${rows.length} ski areas; ${rows.filter((row) => !row[3]).length} without a country, ${rows.filter((row) => row[8]).length} near a SNOTEL station, ${rows.filter((row) => row[9]).length} with a website`);
