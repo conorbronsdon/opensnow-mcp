@@ -379,6 +379,8 @@ export function shapeComparison(entries: CompareEntry[], failed: { location: str
 
 type DateRange = Pick<CompareOptions, "from" | "to">;
 
+const notCounted = (dates: string[]) => `Not counted, because not every forecast covers them: ${dates.join(", ")}.`;
+
 /** Days with no date stay in, because leaving them out would hide them. */
 const inRange = (date: string | null, { from, to }: DateRange) => date === null || ((!from || date >= from) && (!to || date <= to));
 
@@ -387,22 +389,27 @@ const inRange = (date: string | null, { from, to }: DateRange) => date === null 
  * a number from at least one. Forecasts can start on different dates, because
  * late in the day one time zone has already moved on to tomorrow.
  */
-function sharedDates(resorts: { date: string | null; expected: number | null }[][], range: DateRange): { dates: string[]; note?: string } {
+function sharedDates(resorts: { date: string | null; expected: number | null }[][], range: DateRange): { dates: string[]; left: string[]; blank: string[]; note?: string } {
   const dated = resorts.map((days) => days.filter((day) => day.date !== null)).filter((days) => days.length > 0);
   const lists = dated.map((days) => new Set(days.map((day) => day.date!)));
   const shared = [...(lists[0] ?? [])].filter((date) => lists.every((list) => list.has(date))).sort();
   const known = new Set(dated.flat().flatMap((day) => (day.expected === null ? [] : [day.date!])));
   const dates = shared.filter((date) => inRange(date, range) && known.has(date));
   const left = [...known].filter((date) => inRange(date, range) && !dates.includes(date)).sort();
-  const notes = left.length ? [`Not counted, because not every forecast covers them: ${left.join(", ")}.`] : [];
+  const blank = shared.filter((date) => inRange(date, range) && !known.has(date));
+  const notes = left.length ? [notCounted(left)] : [];
 
   if (range.from || range.to) {
     const covers = shared.length ? `These forecasts share ${shared[0]} to ${shared.at(-1)}.` : "These forecasts share no dates.";
+    if (blank.length > 0 && dates.length === 0) throw new OpenSnowError("invalid_input", `OpenSnow lists these dates but gives no snow amounts for them: ${blank.join(", ")}.`);
     if (dates.length === 0) throw new OpenSnowError("invalid_input", `No forecast for the dates you asked for. ${covers} OpenSnow forecasts about 5 days ahead.`);
     if ((range.from && range.from < shared[0]!) || (range.to && range.to > shared.at(-1)!)) notes.push(`Some of the dates you asked for are not covered. ${covers}`);
   }
-  return { dates, ...(notes.length > 0 && { note: notes.join(" ") }) };
+  return { dates, left, blank, ...(notes.length > 0 && { note: notes.join(" ") }) };
 }
+
+/** Ski days in a full OpenSnow snow forecast. */
+const FORECAST_DAYS = 5;
 
 export interface MorningOptions {
   units: Units;
@@ -427,7 +434,13 @@ export function shapeMorningReport(
   options: MorningOptions,
 ) {
   const { units, now, nextDays, stormAmount } = options;
-  const dates = sharedDates(favorites.found.map(({ forecast }) => forecast.forecast_snow_daily.map((day) => skiDay(day, forecast.timezone))), {}).dates.slice(0, nextDays);
+  const shared = sharedDates(favorites.found.map(({ forecast }) => forecast.forecast_snow_daily.map((day) => skiDay(day, forecast.timezone))), {});
+  const dates = shared.dates.slice(0, nextDays);
+  // An earlier day that one forecast lacks would otherwise be skipped without a word.
+  const early = (date: string) => !dates.length || date <= dates.at(-1)!;
+  const skipped = shared.left.filter(early);
+  const blank = shared.blank.filter(early);
+  const notes = [...(skipped.length ? [notCounted(skipped)] : []), ...(blank.length ? [`No favorite has a snow amount for: ${blank.join(", ")}.`] : [])];
   const ranking = favorites.found.length
     ? shapeComparison(favorites.found, [], { units, now, rankBy: "forecast_total", from: dates[0], to: dates.at(-1) })
     : undefined;
@@ -441,21 +454,24 @@ export function shapeMorningReport(
       ski_days: days.filter((day) => day.expected !== 0).map(({ ends_at_utc: _, ...day }) => day),
     };
   });
-  const bySnow = (a: (typeof outlook)[number], b: (typeof outlook)[number]) => b.total.expected! - a.total.expected!;
-  const known = outlook.filter(({ total }) => total.expected !== null).sort(bySnow);
-  const isStorm = ({ total }: (typeof outlook)[number]) => total.expected! >= stormAmount;
+  const bySnow = (a: (typeof outlook)[number], b: (typeof outlook)[number]) => (b.total.expected ?? -1) - (a.total.expected ?? -1);
+  const isStorm = ({ total }: (typeof outlook)[number]) => total.expected !== null && total.expected >= stormAmount;
+  const short = (places: typeof outlook) => places.map(({ name, total }) => ({ name, total }));
+  // Missing days could hold a storm, so a low total only counts as low when the forecast is complete.
+  const complete = ({ total }: (typeof outlook)[number]) => total.ski_days_counted >= FORECAST_DAYS;
+  const rest = outlook.filter((place) => !isStorm(place)).sort(bySnow);
   const failed = [...favorites.failed, ...watched.failed];
   const first = favorites.found[0] ?? watched.found[0];
   return {
     credit: { ...credit(first?.forecast.attribution), link_url: undefined, link_text: undefined, note: "Link each resort's own link_url." },
     units: unitLabels(units),
-    favorites: ranking && { dates_compared: ranking.dates_compared, ...(ranking.dates_note && { dates_note: ranking.dates_note }), resorts: ranking.resorts },
+    favorites: !ranking ? { error: "No forecast for any favorite. See failed." } : { dates_compared: ranking.dates_compared, ...(notes.length > 0 && { dates_note: notes.join(" ") }), resorts: ranking.resorts },
     storms: {
       at_least: stormAmount,
       over: "the whole forecast, about 5 days",
-      places: known.filter(isStorm),
-      below_that: known.filter((place) => !isStorm(place)).map(({ name, total }) => ({ name, total })),
-      no_forecast: outlook.filter(({ total }) => total.expected === null).map(({ name }) => name),
+      places: outlook.filter(isStorm).sort(bySnow),
+      below_that: short(rest.filter(complete)),
+      unknown_days_missing: short(rest.filter((place) => !complete(place))),
     },
     ...(alerts && { alerts: "error" in alerts ? { error: `Alerts were not checked. ${alerts.error}` } : alertFacts(alerts, requestedAlerts) }),
     ...(failed.length > 0 && { failed }),

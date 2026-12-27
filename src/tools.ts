@@ -56,7 +56,7 @@ export const TOOLS: Tool[] = [
     name: "opensnow_morning_report",
     title: "Morning snow report",
     description:
-      "Use this for a daily snow briefing, or when someone asks how their mountains look. In one call: their favorite resorts ranked by snow over the next few ski days, with what fell in the last 24 hours, 72 hours, 5 days and season; storms worth chasing at any favorite or watched resort; and weather alerts. With no arguments it uses the resorts saved in this server's settings. Lead with the best favorite, mention storms only if there are any, and keep it short. Uses 2 API requests per favorite, 1 per watched resort and 1 for alerts.",
+      "Use this for a daily snow briefing, or when someone asks how their mountains look. In one call: their favorite resorts ranked by snow over the next few ski days, with what fell in the last 24 hours, 72 hours, 5 days and season; storms worth chasing at any favorite or watched resort; and weather alerts. With no arguments it uses the resorts saved in this server's settings. Lead with the best favorite, mention storms only if there are any, and keep it short. Uses 2 API requests per favorite, 1 per watched resort, 1 for alerts, and 1 more when a name has to be tried twice.",
     inputSchema: {
       favorites: z.array(locationArg).min(1).max(MAX_PLACES).optional().describe("Resorts to rank. Defaults to the saved favorites."),
       watch: z.array(locationArg).max(MAX_PLACES).optional().describe("Farther resorts to mention only when a storm is coming. Defaults to the saved watch list."),
@@ -69,8 +69,8 @@ export const TOOLS: Tool[] = [
       if (mine.length === 0) {
         throw new OpenSnowError("invalid_input", "No favorite resorts. Pass favorites, or save them by setting OPENSNOW_FAVORITES in this server's config, for example OPENSNOW_FAVORITES=alta,snowbird.");
       }
-      const known = new Set(mine.map(slugKey));
-      const others = (watch ?? saved.watch).filter((location) => !known.has(slugKey(location)));
+      const known = new Set(mine.map(dedupeKey));
+      const others = (watch ?? saved.watch).filter((location) => !known.has(dedupeKey(location)));
       // The input schema limits arguments, but not the saved lists.
       if (mine.length > MAX_PLACES || others.length > MAX_PLACES) throw new OpenSnowError("invalid_input", `The morning report takes at most ${MAX_PLACES} favorites and ${MAX_PLACES} watched resorts.`);
       const near = await fetchResorts(client, mine, units, true);
@@ -79,8 +79,9 @@ export const TOOLS: Tool[] = [
       far.found = far.found.filter((entry) => !nearby.has(placeOf(entry)));
       const slugs = [...near.found, ...far.found].flatMap((entry) => placeOf(entry) ?? []).map(String);
       if (near.found.length + far.found.length === 0) throw nothingFound([...near.failed, ...far.failed]);
-      const alerts = slugs.length ? await client.alerts(slugs).catch(reportFailure) : undefined;
-      return shapeMorningReport(near, far, alerts, slugs, { units, now: now(), nextDays: next_days, stormAmount: storm_amount ?? (units === "metric" ? 30 : 12) });
+      const unidentified = [...near.found, ...far.found].flatMap((entry) => (placeOf(entry) == null ? [entry.forecast.name ?? "unnamed place"] : []));
+      const alerts = slugs.length ? await client.alerts(slugs).catch(reportFailure) : { error: "OpenSnow did not identify any of these places." };
+      return shapeMorningReport(near, far, alerts, [...slugs, ...unidentified], { units, now: now(), nextDays: next_days, stormAmount: storm_amount ?? (units === "metric" ? 30 : 12) });
     },
   }),
   tool({
@@ -184,7 +185,7 @@ export const TOOLS: Tool[] = [
 
 /** Forecasts, and reports if wanted, for each distinct place. A place that fails is listed, not thrown. */
 async function fetchResorts(client: OpenSnowClient, locations: (string | number)[], units: Units, withReports: boolean) {
-  const wanted = [...new Map(locations.map((location) => [slugKey(location), location])).values()];
+  const wanted = [...new Map(locations.map((location) => [dedupeKey(location), location])).values()];
   // Filled by index, so the output order does not depend on which request finished first.
   const outcomes: (CompareEntry | { location: string; error: string })[] = [];
 
@@ -218,6 +219,15 @@ async function fetchResorts(client: OpenSnowClient, locations: (string | number)
 const placeOf = ({ forecast }: CompareEntry) => forecast.slug ?? forecast.id;
 
 const slugKey = (location: string | number) => slugCandidates(location)[0]!;
+
+/** Never throws, so one malformed entry is reported as that place's failure and the others still work. */
+function dedupeKey(location: string | number): string {
+  try {
+    return slugKey(location);
+  } catch {
+    return `invalid: ${location}`;
+  }
+}
 
 const nothingFound = (failed: { location: string; error: string }[]) =>
   new OpenSnowError("not_found", `No forecast for any of these. ${failed.map((failure) => `${failure.location}: ${failure.error}`).join(" | ")}`);

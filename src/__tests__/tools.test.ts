@@ -265,6 +265,8 @@ describe("opensnow_compare_resorts", () => {
     expect((await compare({ from_date: "2026-01-11", to_date: "2026-01-13" })).data).not.toHaveProperty("dates_note");
     expect((await compare({ from_date: "2026-02-01" })).text).toContain("No forecast for the dates you asked for. These forecasts share 2026-01-11 to 2026-01-13.");
     expect((await compare({ from_date: "2026-01-13", to_date: "2026-01-11" })).text).toBe("from_date is after to_date.");
+    const blank = await connect({ "/forecast/snow-detail/spike": forecast("spike", "Spike", days(1, null)), "/forecast/snow-detail/steady": forecast("steady", "Steady", days(1, null)) });
+    expect((await blank.call("opensnow_compare_resorts", { locations: ["spike", "steady"], from_date: "2026-01-12" })).text).toContain("gives no snow amounts for them: 2026-01-12.");
     expect((await compare({ from_date: "Saturday" })).text).toContain("Use YYYY-MM-DD");
   });
 
@@ -377,10 +379,10 @@ describe("opensnow_compare_resorts", () => {
 describe("opensnow_morning_report", () => {
   const days = (...amounts: (number | null)[]) => ({ forecast_snow_daily: amounts.map((amount, i) => snowTotal(`D${i + 1}`, amount, null, null, i)) });
   const routes = {
-    "/forecast/snow-detail/home": forecast("home", "Home", days(1, 1, 9)),
-    "/forecast/snow-detail/local": forecast("local", "Local", days(2, 3, 0)),
-    "/forecast/snow-detail/far": forecast("far", "Far", days(0, 5, 15)),
-    "/forecast/snow-detail/dry": forecast("dry", "Dry", days(0, 0, 1)),
+    "/forecast/snow-detail/home": forecast("home", "Home", days(1, 1, 9, 0, 0)),
+    "/forecast/snow-detail/local": forecast("local", "Local", days(2, 3, 0, 0, 0)),
+    "/forecast/snow-detail/far": forecast("far", "Far", days(0, 5, 15, 0, 0)),
+    "/forecast/snow-detail/dry": forecast("dry", "Dry", days(0, 0, 1, 0, 0)),
     "/forecast/snow-detail/blank": forecast("blank", "Blank", days(null, null, null)),
     "/snow-report/home": report("home", "Home", { precip_snow_24h: 6 }),
     "/snow-report/local": report("local", "Local"),
@@ -406,7 +408,7 @@ describe("opensnow_morning_report", () => {
     expect(data.storms.at_least).toBe(12);
     expect(data.storms.places).toMatchObject([{ name: "Far", link_url: "https://opensnow.com/location/far", total: { expected: 20 }, ski_days: [{ date: "2026-01-12", expected: 5 }, { date: "2026-01-13", expected: 15 }] }]);
     expect(data.storms.below_that.map((place: { name: string }) => place.name)).toEqual(["Home", "Local", "Dry"]);
-    expect(data.storms.no_forecast).toEqual(["Blank"]);
+    expect(data.storms.unknown_days_missing).toEqual([{ name: "Blank", total: { expected: null, ski_days_counted: 0 } }]);
     // The amount itself counts as a storm.
     expect((await morning({ storm_amount: 11 })).data.storms.places.map((place: { name: string }) => place.name)).toEqual(["Far", "Home"]);
     expect((await morning({ units: "metric" })).data.storms.at_least).toBe(30);
@@ -421,6 +423,34 @@ describe("opensnow_morning_report", () => {
     expect(down.data.alerts.error).toMatch(/^Alerts were not checked\. /);
   });
 
+  it.each([
+    ["missing days", days(2, null, null, null, null)],
+    ["a short forecast", days(2, 0, 0, 0)],
+  ])("does not call a place quiet with %s", async (_, partial) => {
+    const { data } = await morning({}, { ...routes, "/forecast/snow-detail/dry": forecast("dry", "Dry", partial) });
+    expect(data.storms.unknown_days_missing.map((place: { name: string }) => place.name)).toEqual(["Dry", "Blank"]);
+  });
+
+  it("says when it skips a day that one favorite has and another lacks", async () => {
+    const late = { forecast_snow_daily: [1, 2, 3, 4].map((day) => snowTotal(`D${day}`, 1, null, null, day)) };
+    const { data } = await morning({}, { ...routes, "/forecast/snow-detail/local": forecast("local", "Local", late) });
+    expect(data.favorites.dates_compared).toEqual(["2026-01-12", "2026-01-13"]);
+    expect(data.favorites.dates_note).toBe("Not counted, because not every forecast covers them: 2026-01-11.");
+    expect((await morning()).data.favorites).not.toHaveProperty("dates_note");
+    // A later day only one of them has doesn't matter for the next two.
+    const longer = await morning({}, { ...routes, "/forecast/snow-detail/local": forecast("local", "Local", days(2, 3, 0, 0, 0, 4)) });
+    expect(longer.data.favorites).not.toHaveProperty("dates_note");
+  });
+
+  it("names a place whose alerts could not be looked up", async () => {
+    const lost = forecast("dry", "Dry", { ...days(0, 0, 0, 0, 0), slug: null, id: null });
+    const alerts = { "/forecast/snow-display/home,local,far,blank": routes["/forecast/snow-display/home,local,far,dry,blank"] };
+    const { data } = await morning({}, { ...routes, ...alerts, "/forecast/snow-detail/dry": lost });
+    expect(data.alerts.not_checked).toEqual(["blank", "Dry"]);
+    const only = await morning({ favorites: ["dry"], watch: [] }, { "/forecast/snow-detail/dry": lost });
+    expect(only.data.alerts.error).toMatch(/^Alerts were not checked\. /);
+  });
+
   it("takes other resorts and more days for one report", async () => {
     const { data } = await morning({ favorites: ["dry", "home"], watch: [], next_days: 3 });
     expect(data.favorites.resorts.map((row: Record<string, unknown>) => [row.name, row.total_expected])).toEqual([["Home", 11], ["Dry", 1]]);
@@ -432,6 +462,23 @@ describe("opensnow_morning_report", () => {
     expect(data.favorites.resorts.map((row: { name: string }) => row.name)).toEqual(["Home"]);
     expect(data.failed.map((failure: { location: string }) => failure.location)).toEqual(["typo", "gone"]);
     expect((await morning({}, {})).text).toContain("No forecast for any of these");
+  });
+
+  it("reports a malformed saved entry without losing the rest", async () => {
+    const { data } = await morning({}, routes, { favorites: ["home", "local"], watch: ["https://opensnow.com/dailysnow/utah"] });
+    expect(data.favorites.resorts).toHaveLength(2);
+    expect(data.failed).toEqual([{ location: "https://opensnow.com/dailysnow/utah", error: expect.any(String) }]);
+  });
+
+  it("says so when no favorite was found", async () => {
+    const { data } = await morning({ favorites: ["typo"], watch: ["far"] });
+    expect(data.favorites).toEqual({ error: "No forecast for any favorite. See failed." });
+  });
+
+  it("says when a day has no amount at any favorite", async () => {
+    const { data } = await morning({}, { ...routes, "/forecast/snow-detail/home": forecast("home", "Home", days(null, 1, 1)), "/forecast/snow-detail/local": forecast("local", "Local", days(null, 2, 2)) });
+    expect(data.favorites.dates_compared).toEqual(["2026-01-12", "2026-01-13"]);
+    expect(data.favorites.dates_note).toBe("No favorite has a snow amount for: 2026-01-11.");
   });
 
   it("lists a watched resort once when another spelling is a favorite", async () => {

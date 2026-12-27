@@ -1,10 +1,11 @@
 /** Prints a morning report from demo mode. docs/demo.tape records this. Run `npm run build` first. */
+import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 const server = new URL("../dist/index.js", import.meta.url);
 const client = new Client({ name: "demo", version: "1" });
-await client.connect(new StdioClientTransport({ command: process.execPath, args: [server.pathname.replace(/^\/(\w:)/, "$1"), "--demo"], stderr: "ignore" }));
+await client.connect(new StdioClientTransport({ command: process.execPath, args: [fileURLToPath(server), "--demo"], stderr: "ignore" }));
 const result = await client.callTool({ name: "opensnow_morning_report", arguments: {} });
 await client.close();
 

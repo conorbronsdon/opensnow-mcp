@@ -96,9 +96,9 @@ Add a line like this to the prompt that writes your daily briefing, or to a sche
 
 > Add a short snow section using opensnow_morning_report. Say which of my favorites has the best snow in the next two days and what fell recently. Mention a watched resort only if a storm is coming.
 
-- A storm is 12 inches (30 cm) or more over the whole forecast, about 5 days. Ask for a different amount or number of days any time.
+- A storm is 12 inches (30 cm) or more over the whole forecast, about 5 days. You can ask for a different amount, and for favorites to be ranked over 1 to 5 days.
 - Recent snow is what each resort reports for the last 24 hours, 72 hours, 5 days and season. OpenSnow's API has no two-week total.
-- It uses 2 API requests per favorite, 1 per watched resort and 1 for alerts.
+- It uses 2 API requests per favorite, 1 per watched resort and 1 for alerts. A plain name can take 1 more, so slugs are cheapest.
 
 ## Naming a place
 
