@@ -23,6 +23,16 @@
           "description": "OpenSnow partner API key. Request one at https://opensnow.com/api/start",
           "isRequired": true,
           "isSecret": true
+        },
+        {
+          "name": "OPENSNOW_FAVORITES",
+          "description": "Comma-separated resorts for the morning report, for example alta,snowbird",
+          "isRequired": false
+        },
+        {
+          "name": "OPENSNOW_WATCH",
+          "description": "Comma-separated farther resorts to mention only when a storm is coming",
+          "isRequired": false
         }
       ]
     }

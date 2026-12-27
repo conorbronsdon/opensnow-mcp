@@ -5,6 +5,7 @@
  * every result carries OpenSnow's credit, which its API terms require.
  */
 import type { Units } from "./client.js";
+import { OpenSnowError } from "./errors.js";
 import { htmlToText, truncate } from "./html.js";
 import { slugOfUrl } from "./location.js";
 import type {
@@ -68,9 +69,24 @@ function weather(period: PeriodData) {
   };
 }
 
-function skiDay(total: SnowTotalData) {
+function skiDay(total: SnowTotalData, timezone: Maybe<string>) {
   // For these totals the API's display_at is the END of the accumulation period.
-  return { day: total.display_at_local_label ?? null, ...amounts(total), ends_at_utc: total.display_at ?? null };
+  return {
+    day: total.display_at_local_label ?? null,
+    date: localDate(Date.parse(total.display_at ?? ""), timezone),
+    ...amounts(total),
+    ends_at_utc: total.display_at ?? null,
+  };
+}
+
+/** YYYY-MM-DD at the location, or null if the API did not give enough to know. */
+function localDate(time: number, timezone: Maybe<string>): string | null {
+  if (Number.isNaN(time) || !timezone) return null;
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(time);
+  } catch {
+    return null; // Not a time zone this runtime knows.
+  }
 }
 
 /** Sum of the ski days that have a number. Null when none do. */
@@ -80,24 +96,6 @@ function skiDayTotal(data: SnowForecastData) {
     expected: known.length ? round(known.reduce((sum, value) => sum + value, 0)) : null,
     ski_days_counted: known.length,
   };
-}
-
-/** How many ski days are known from the first one on, or null if there is a gap before the last known day. */
-function unbrokenDays(data: SnowForecastData): number | null {
-  const known = data.forecast_snow_daily.map((day) => day.precip_snow != null);
-  const count = known.filter(Boolean).length;
-  return known.lastIndexOf(true) === count - 1 ? count : null;
-}
-
-/** The local date of the first ski day, or null if the API did not give enough to know. */
-function firstSkiDate(data: SnowForecastData): string | null {
-  const end = Date.parse(data.forecast_snow_daily[0]?.display_at ?? "");
-  if (Number.isNaN(end) || !data.timezone) return null;
-  try {
-    return new Intl.DateTimeFormat("en-CA", { timeZone: data.timezone }).format(end);
-  } catch {
-    return null; // Not a time zone this runtime knows.
-  }
 }
 
 const HOUR = 3_600_000;
@@ -144,7 +142,7 @@ export function shapeSnowForecast(data: SnowForecastData, units: Units, includeH
     location: location(data),
     units: unitLabels(units),
     total: skiDayTotal(data),
-    ski_days: data.forecast_snow_daily.map(skiDay),
+    ski_days: data.forecast_snow_daily.map((day) => skiDay(day, data.timezone)),
     opensnow_summary: (data.forecast_snow_summary ?? []).map((entry) => ({
       label: entry.display_at_local_label ?? null,
       ...amounts(entry),
@@ -184,6 +182,9 @@ function reportFacts(report: NonNullable<SnowReportData["snow_report"]>, now: Da
     reported_at: report.display_at_local_label ?? report.display_at ?? null,
     report_age_hours: Number.isNaN(reported) ? null : round((now.getTime() - reported) / 3_600_000),
     new_snow_24h: report.precip_snow_24h ?? null,
+    new_snow_72h: report.precip_snow_72h ?? null,
+    new_snow_5d: report.precip_snow_5d ?? null,
+    season_snowfall: report.precip_snow_season ?? null,
     base_depth: report.base_depth ?? null,
     lifts_open: report.lifts_open ?? null,
     lifts_total: report.lifts_total ?? null,
@@ -206,9 +207,6 @@ export function shapeSnowReport(data: SnowReportData, units: Units, now: Date) {
       ...reportFacts(report, now),
       surface: report.conditions ?? null,
       new_snow_48h: report.precip_snow_48h ?? null,
-      new_snow_72h: report.precip_snow_72h ?? null,
-      new_snow_5d: report.precip_snow_5d ?? null,
-      season_snowfall: report.precip_snow_season ?? null,
       base_depth_low: report.base_depth_min ?? null,
       base_depth_high: report.base_depth_max ?? null,
       runs_open: report.runs_open ?? null,
@@ -264,10 +262,13 @@ export function shapeDailySnow(data: DailyReadData, options: { includeExtended: 
 }
 
 export function shapeAlerts(data: AlertsData, requested: string[]) {
+  return { credit: credit(data.locations[0]?.attribution), ...alertFacts(data, requested) };
+}
+
+function alertFacts(data: AlertsData, requested: string[]) {
   const returned = new Set(data.locations.flatMap((entry) => [String(entry.id), slugOfUrl(entry.url)]));
   const notChecked = requested.filter((slug) => !returned.has(slug));
   return {
-    credit: credit(data.locations[0]?.attribution),
     locations: data.locations.map((entry) => ({
       name: entry.name ?? null,
       url: entry.attribution?.link_url ?? entry.url ?? null,
@@ -297,28 +298,48 @@ export interface CompareEntry {
   report?: SnowReportData | { error: string };
 }
 
-export function shapeComparison(entries: CompareEntry[], failed: { location: string; error: string }[], options: { units: Units; rankBy: RankBy; now: Date }) {
-  // A total with days missing looks smaller than it is. Rank only resorts that have every day up to the longest forecast.
-  const rankedDays = Math.max(0, ...entries.map(({ forecast }) => unbrokenDays(forecast) ?? 0));
-  const firstDates = entries.filter(({ forecast }) => forecast.forecast_snow_daily.length > 0).map(({ forecast }) => firstSkiDate(forecast));
-  const rows = entries.map(({ forecast, report }) => {
-    const days = forecast.forecast_snow_daily.map(skiDay);
-    const best = days.reduce<(typeof days)[number] | null>(
-      (top, day) => (day.expected !== null && (top === null || day.expected > (top.expected ?? -1)) ? day : top),
-      null,
+export interface CompareOptions {
+  units: Units;
+  rankBy: RankBy;
+  now: Date;
+  /** Ski dates to compare, YYYY-MM-DD, inclusive. Open-ended when left out. */
+  from?: string;
+  to?: string;
+}
+
+export function shapeComparison(entries: CompareEntry[], failed: { location: string; error: string }[], options: CompareOptions) {
+  const resorts = entries.map(({ forecast, report }) => ({
+    forecast,
+    report,
+    days: forecast.forecast_snow_daily.map((day) => skiDay(day, forecast.timezone)),
+  }));
+  const { dates, note } = sharedDates(resorts.map(({ days }) => days), options);
+
+  const rows = resorts.map(({ forecast, report, days }) => {
+    // A resort that is missing a day looks less snowy than it is, so it needs a number for every date to be ranked.
+    const compared = days.flatMap((day) => (day.date !== null && dates.includes(day.date) && day.expected !== null ? [{ ...day, expected: day.expected }] : []));
+    const total = compared.length ? round(compared.reduce((sum, day) => sum + day.expected, 0)) : null;
+    const best = compared.reduce<(typeof compared)[number] | null>((top, day) => (top === null || day.expected > top.expected ? day : top), null);
+    // A night belongs to the ski day after it. Both 12-hour periods end on their ski day.
+    const periods = forecast.forecast_semi_daily.filter((period) =>
+      inRange(localDate(Date.parse(period.display_at ?? "") + 11 * HOUR, forecast.timezone), options),
     );
-    const gusts = forecast.forecast_semi_daily.flatMap((period) => (period.wind_gust_speed == null ? [] : [period.wind_gust_speed]));
+    const gusts = periods.flatMap((period) => (period.wind_gust_speed == null ? [] : [period.wind_gust_speed]));
     const facts = report && "snow_report" in report && report.snow_report ? reportFacts(report.snow_report, options.now) : null;
-    const total = skiDayTotal(forecast);
-    const value = { forecast_total: total.expected, best_ski_day: best?.expected ?? null, reported_24h: facts?.new_snow_24h ?? null }[options.rankBy];
+
+    const value = { forecast_total: total, best_ski_day: best?.expected ?? null, reported_24h: facts?.new_snow_24h ?? null }[options.rankBy];
     const notRanked =
       value === null
-        ? "No number to rank."
-        : options.rankBy === "reported_24h" && !((facts?.report_age_hours ?? Infinity) <= MAX_REPORT_AGE_HOURS)
-          ? "The report is too old, or has no date, so its 24-hour snow is not from the last 24 hours."
-        : options.rankBy !== "reported_24h" && unbrokenDays(forecast) !== rankedDays
-          ? "The forecast is missing for some ski days, so the real amount may be higher."
-          : null;
+        ? options.rankBy !== "reported_24h" && days.some((day) => day.expected !== null && day.date === null)
+          ? "Its forecast days have no usable date, so they can't be lined up with the others."
+          : "No number to rank."
+        : options.rankBy === "reported_24h"
+          ? (facts?.report_age_hours ?? Infinity) <= MAX_REPORT_AGE_HOURS
+            ? null
+            : "The report is too old, or has no date, so its 24-hour snow is not from the last 24 hours."
+          : compared.length < dates.length
+            ? "The forecast is missing for some of the dates, so the real amount may be higher."
+            : null;
     return {
       value,
       notRanked,
@@ -326,11 +347,11 @@ export function shapeComparison(entries: CompareEntry[], failed: { location: str
         name: forecast.name ?? null,
         slug: forecast.slug ?? null,
         link_url: forecast.attribution?.link_url ?? null,
-        total,
-        best_ski_day: best && { day: best.day, expected: best.expected },
-        ski_days: days.map(({ ends_at_utc: _, ...day }) => day),
+        total_expected: total,
+        best_ski_day: best && { day: best.day, date: best.date, expected: best.expected },
+        ski_days: days.filter((day) => inRange(day.date, options)).map(({ ends_at_utc: _, ...day }) => day),
         max_gust: gusts.length ? Math.max(...gusts) : null,
-        rain_or_mix: forecast.forecast_semi_daily
+        rain_or_mix: periods
           .filter((period) => period.precip_type === 2 || period.precip_type === 3)
           .map((period) => [period.display_at_local_label, period.day_period, `(${PRECIP_TYPES[period.precip_type!]})`].filter(Boolean).join(" ")),
         ...(report && { report: "error" in report ? { error: report.error } : facts }),
@@ -344,16 +365,99 @@ export function shapeComparison(entries: CompareEntry[], failed: { location: str
     credit: { ...credit(entries[0]?.forecast.attribution), link_url: undefined, link_text: undefined, note: "Link each resort's own link_url." },
     units: unitLabels(options.units),
     ranked_by: options.rankBy,
-    ...(options.rankBy !== "reported_24h" && { ranked_over_ski_days: rankedDays }),
-    ...((new Set(firstDates).size > 1 || firstDates.includes(null)) && {
-      dates_warning: "These forecasts may not all start on the same date. Compare matching days in ski_days before choosing.",
-    }),
+    dates_compared: dates,
+    ...(note && { dates_note: note }),
     resorts: rows.map(({ value, notRanked, row }) => ({
       // Equal amounts share a rank.
       rank: value === null || notRanked ? null : 1 + ranked.filter((other) => other > value).length,
       ...(notRanked && { not_ranked: notRanked }),
       ...row,
     })),
+    ...(failed.length > 0 && { failed }),
+  };
+}
+
+type DateRange = Pick<CompareOptions, "from" | "to">;
+
+/** Days with no date stay in, because leaving them out would hide them. */
+const inRange = (date: string | null, { from, to }: DateRange) => date === null || ((!from || date >= from) && (!to || date <= to));
+
+/**
+ * The dates to compare: in the range asked for, listed by every resort, and with
+ * a number from at least one. Forecasts can start on different dates, because
+ * late in the day one time zone has already moved on to tomorrow.
+ */
+function sharedDates(resorts: { date: string | null; expected: number | null }[][], range: DateRange): { dates: string[]; note?: string } {
+  const dated = resorts.map((days) => days.filter((day) => day.date !== null)).filter((days) => days.length > 0);
+  const lists = dated.map((days) => new Set(days.map((day) => day.date!)));
+  const shared = [...(lists[0] ?? [])].filter((date) => lists.every((list) => list.has(date))).sort();
+  const known = new Set(dated.flat().flatMap((day) => (day.expected === null ? [] : [day.date!])));
+  const dates = shared.filter((date) => inRange(date, range) && known.has(date));
+  const left = [...known].filter((date) => inRange(date, range) && !dates.includes(date)).sort();
+  const notes = left.length ? [`Not counted, because not every forecast covers them: ${left.join(", ")}.`] : [];
+
+  if (range.from || range.to) {
+    const covers = shared.length ? `These forecasts share ${shared[0]} to ${shared.at(-1)}.` : "These forecasts share no dates.";
+    if (dates.length === 0) throw new OpenSnowError("invalid_input", `No forecast for the dates you asked for. ${covers} OpenSnow forecasts about 5 days ahead.`);
+    if ((range.from && range.from < shared[0]!) || (range.to && range.to > shared.at(-1)!)) notes.push(`Some of the dates you asked for are not covered. ${covers}`);
+  }
+  return { dates, ...(notes.length > 0 && { note: notes.join(" ") }) };
+}
+
+export interface MorningOptions {
+  units: Units;
+  now: Date;
+  /** How many ski days ahead to rank the favorites on. */
+  nextDays: number;
+  /** Forecast total that makes a place worth mentioning. */
+  stormAmount: number;
+}
+
+type Failure = { location: string; error: string };
+
+/**
+ * One morning's worth: favorites ranked over the next few ski days, storms
+ * anywhere on either list, and alerts.
+ */
+export function shapeMorningReport(
+  favorites: { found: CompareEntry[]; failed: Failure[] },
+  watched: { found: CompareEntry[]; failed: Failure[] },
+  alerts: AlertsData | { error: string } | undefined,
+  requestedAlerts: string[],
+  options: MorningOptions,
+) {
+  const { units, now, nextDays, stormAmount } = options;
+  const dates = sharedDates(favorites.found.map(({ forecast }) => forecast.forecast_snow_daily.map((day) => skiDay(day, forecast.timezone))), {}).dates.slice(0, nextDays);
+  const ranking = favorites.found.length
+    ? shapeComparison(favorites.found, [], { units, now, rankBy: "forecast_total", from: dates[0], to: dates.at(-1) })
+    : undefined;
+
+  const outlook = [...favorites.found, ...watched.found].map(({ forecast }) => {
+    const days = forecast.forecast_snow_daily.map((day) => skiDay(day, forecast.timezone));
+    return {
+      name: forecast.name ?? null,
+      link_url: forecast.attribution?.link_url ?? null,
+      total: skiDayTotal(forecast),
+      ski_days: days.filter((day) => day.expected !== 0).map(({ ends_at_utc: _, ...day }) => day),
+    };
+  });
+  const bySnow = (a: (typeof outlook)[number], b: (typeof outlook)[number]) => b.total.expected! - a.total.expected!;
+  const known = outlook.filter(({ total }) => total.expected !== null).sort(bySnow);
+  const isStorm = ({ total }: (typeof outlook)[number]) => total.expected! >= stormAmount;
+  const failed = [...favorites.failed, ...watched.failed];
+  const first = favorites.found[0] ?? watched.found[0];
+  return {
+    credit: { ...credit(first?.forecast.attribution), link_url: undefined, link_text: undefined, note: "Link each resort's own link_url." },
+    units: unitLabels(units),
+    favorites: ranking && { dates_compared: ranking.dates_compared, ...(ranking.dates_note && { dates_note: ranking.dates_note }), resorts: ranking.resorts },
+    storms: {
+      at_least: stormAmount,
+      over: "the whole forecast, about 5 days",
+      places: known.filter(isStorm),
+      below_that: known.filter((place) => !isStorm(place)).map(({ name, total }) => ({ name, total })),
+      no_forecast: outlook.filter(({ total }) => total.expected === null).map(({ name }) => name),
+    },
+    ...(alerts && { alerts: "error" in alerts ? { error: `Alerts were not checked. ${alerts.error}` } : alertFacts(alerts, requestedAlerts) }),
     ...(failed.length > 0 && { failed }),
   };
 }

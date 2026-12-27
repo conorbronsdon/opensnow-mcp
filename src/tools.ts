@@ -4,11 +4,18 @@ import type { OpenSnowClient, Units } from "./client.js";
 import { OpenSnowError } from "./errors.js";
 import { slugCandidates } from "./location.js";
 import type { CompareEntry } from "./shape.js";
-import { shapeAlerts, shapeComparison, shapeDailySnow, shapePointForecast, shapeSnowForecast, shapeSnowReport } from "./shape.js";
+import { shapeAlerts, shapeComparison, shapeDailySnow, shapeMorningReport, shapePointForecast, shapeSnowForecast, shapeSnowReport } from "./shape.js";
+
+/** Resorts the user saved in the server's settings, as slugs, page URLs or ids. */
+export interface SavedPlaces {
+  favorites: string[];
+  watch: string[];
+}
 
 export interface ToolContext {
   client: OpenSnowClient;
   now: () => Date;
+  saved: SavedPlaces;
 }
 
 export interface Tool {
@@ -23,13 +30,15 @@ export interface Tool {
 /** Every tool is a GET. MCP's defaults for omitted hints are the unsafe values, so all four are set. */
 const READ_ONLY: ToolAnnotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
 
-const COMPARE_CONCURRENCY = 4;
+const CONCURRENCY = 4;
+const MAX_PLACES = 10;
 
 const locationArg = z
   .union([z.string().min(1).max(200), z.number().int().positive()])
   .describe(
     'OpenSnow location: a slug ("alta", "aspenhighlands"), the page URL (opensnow.com/location/<slug>), or a numeric id. A plain name like "Aspen Highlands" is tried as a slug. Check the returned name is the place you meant.',
   );
+const dateArg = z.string().regex(/^\d{4}-\d\d-\d\d$/, "Use YYYY-MM-DD").optional();
 const unitsArg = z.enum(["imperial", "metric"]).default("imperial").describe("imperial: in, °F, mph, ft. metric: cm, °C, km/h, m.");
 
 function tool<Shape extends z.ZodRawShape>(definition: {
@@ -43,6 +52,37 @@ function tool<Shape extends z.ZodRawShape>(definition: {
 }
 
 export const TOOLS: Tool[] = [
+  tool({
+    name: "opensnow_morning_report",
+    title: "Morning snow report",
+    description:
+      "Use this for a daily snow briefing, or when someone asks how their mountains look. In one call: their favorite resorts ranked by snow over the next few ski days, with what fell in the last 24 hours, 72 hours, 5 days and season; storms worth chasing at any favorite or watched resort; and weather alerts. With no arguments it uses the resorts saved in this server's settings. Lead with the best favorite, mention storms only if there are any, and keep it short. Uses 2 API requests per favorite, 1 per watched resort and 1 for alerts.",
+    inputSchema: {
+      favorites: z.array(locationArg).min(1).max(MAX_PLACES).optional().describe("Resorts to rank. Defaults to the saved favorites."),
+      watch: z.array(locationArg).max(MAX_PLACES).optional().describe("Farther resorts to mention only when a storm is coming. Defaults to the saved watch list."),
+      next_days: z.number().int().min(1).max(5).default(2).describe("Rank favorites on this many ski days, starting with the first in the forecast."),
+      storm_amount: z.number().positive().optional().describe("Forecast total over about 5 days that counts as a storm. Default 12 in, or 30 cm."),
+      units: unitsArg,
+    },
+    run: async ({ favorites, watch, next_days, storm_amount, units }, { client, now, saved }) => {
+      const mine = favorites ?? saved.favorites;
+      if (mine.length === 0) {
+        throw new OpenSnowError("invalid_input", "No favorite resorts. Pass favorites, or save them by setting OPENSNOW_FAVORITES in this server's config, for example OPENSNOW_FAVORITES=alta,snowbird.");
+      }
+      const known = new Set(mine.map(slugKey));
+      const others = (watch ?? saved.watch).filter((location) => !known.has(slugKey(location)));
+      // The input schema limits arguments, but not the saved lists.
+      if (mine.length > MAX_PLACES || others.length > MAX_PLACES) throw new OpenSnowError("invalid_input", `The morning report takes at most ${MAX_PLACES} favorites and ${MAX_PLACES} watched resorts.`);
+      const near = await fetchResorts(client, mine, units, true);
+      const far = await fetchResorts(client, others, units, false);
+      const nearby = new Set(near.found.map(placeOf));
+      far.found = far.found.filter((entry) => !nearby.has(placeOf(entry)));
+      const slugs = [...near.found, ...far.found].flatMap((entry) => placeOf(entry) ?? []).map(String);
+      if (near.found.length + far.found.length === 0) throw nothingFound([...near.failed, ...far.failed]);
+      const alerts = slugs.length ? await client.alerts(slugs).catch(reportFailure) : undefined;
+      return shapeMorningReport(near, far, alerts, slugs, { units, now: now(), nextDays: next_days, stormAmount: storm_amount ?? (units === "metric" ? 30 : 12) });
+    },
+  }),
   tool({
     name: "opensnow_snow_forecast",
     title: "Snow forecast",
@@ -68,51 +108,23 @@ export const TOOLS: Tool[] = [
     name: "opensnow_compare_resorts",
     title: "Compare resorts",
     description:
-      "Use this to decide where to ski: ranks 2 to 10 resorts by forecast snow or by snow already reported. Each row has the 5-day total, every ski day with its low-high range, the strongest gust, any rain or mixed periods, and a short snow report. For a weekend, read the matching entries in ski_days, because the rank covers every day in ranked_over_ski_days, usually 5. Resorts missing a number, or forecast days the others have, come last with rank null and the reason. Uses 2 API requests per resort, or 1 with include_reports false, and 1 more when a name has to be tried twice.",
+      "Use this to decide where to ski: ranks 2 to 10 resorts by forecast snow or by snow already reported. For a weekend or a trip, set from_date and to_date so only those days count. Each row has the total for the dates compared, every ski day with its low-high range, the strongest gust, any rain or mixed periods, and a short snow report. Resorts missing a number for any of the dates come last with rank null and the reason. Uses 2 API requests per resort, or 1 with include_reports false, and 1 more when a name has to be tried twice.",
     inputSchema: {
       locations: z.array(locationArg).min(2).max(10).describe("The resorts to compare."),
+      from_date: dateArg.describe("First ski day to compare, YYYY-MM-DD at the resort. Snow from the night before counts toward it."),
+      to_date: dateArg.describe("Last ski day to compare, YYYY-MM-DD. Forecasts reach about 5 days ahead."),
       rank_by: z
         .enum(["forecast_total", "best_ski_day", "reported_24h"])
         .default("forecast_total")
-        .describe("forecast_total: 5-day forecast. best_ski_day: biggest single ski day. reported_24h: new snow the resort reports for the last 24 hours; reports over 36 hours old are not ranked."),
+        .describe("forecast_total: all forecast snow on the dates compared. best_ski_day: biggest single ski day. reported_24h: new snow the resort reports for the last 24 hours; reports over 36 hours old are not ranked."),
       include_reports: z.boolean().default(true).describe("Add each resort's current snow report. Always on when ranking by reported_24h."),
       units: unitsArg,
     },
-    run: async ({ locations, rank_by, include_reports, units }, { client, now }) => {
-      const wanted = [...new Map(locations.map((location) => [slugKey(location), location])).values()];
-      const withReports = include_reports || rank_by === "reported_24h";
-      // Filled by index, so the output order does not depend on which request finished first.
-      const outcomes: (CompareEntry | { location: string; error: string })[] = [];
-
-      await forEachLimit(wanted, COMPARE_CONCURRENCY, async (location, index) => {
-        try {
-          const forecast = await client.snowForecast(location, units);
-          // Ask for the place the forecast returned. Trying the name again could match a different one.
-          const place = forecast.slug ?? forecast.id;
-          let report: CompareEntry["report"];
-          if (withReports) {
-            report = place == null ? { error: "The forecast did not identify its location, so no report was fetched." } : await client.snowReport(place, units).catch(reportFailure);
-          }
-          outcomes[index] = { forecast, report };
-        } catch (error) {
-          if (!(error instanceof OpenSnowError) || error.isKeyProblem) throw error;
-          outcomes[index] = { location: String(location), error: error.message };
-        }
-      });
-
-      // Two spellings can turn out to be the same place.
-      const seen = new Set<string | number>();
-      const found = outcomes.filter((outcome) => {
-        if (!("forecast" in outcome)) return false;
-        const place = outcome.forecast.slug ?? outcome.forecast.id;
-        if (place == null) return true;
-        return !seen.has(place) && Boolean(seen.add(place));
-      }) as CompareEntry[];
-      const failed = outcomes.filter((outcome) => "error" in outcome);
-      if (found.length === 0) {
-        throw new OpenSnowError("not_found", `None of these could be compared. ${failed.map((f) => `${f.location}: ${f.error}`).join(" | ")}`);
-      }
-      return shapeComparison(found, failed, { units, rankBy: rank_by, now: now() });
+    run: async ({ locations, from_date, to_date, rank_by, include_reports, units }, { client, now }) => {
+      if (from_date && to_date && from_date > to_date) throw new OpenSnowError("invalid_input", "from_date is after to_date.");
+      const { found, failed } = await fetchResorts(client, locations, units, include_reports || rank_by === "reported_24h");
+      if (found.length === 0) throw nothingFound(failed);
+      return shapeComparison(found, failed, { units, rankBy: rank_by, now: now(), from: from_date, to: to_date });
     },
   }),
   tool({
@@ -170,7 +182,45 @@ export const TOOLS: Tool[] = [
   }),
 ];
 
+/** Forecasts, and reports if wanted, for each distinct place. A place that fails is listed, not thrown. */
+async function fetchResorts(client: OpenSnowClient, locations: (string | number)[], units: Units, withReports: boolean) {
+  const wanted = [...new Map(locations.map((location) => [slugKey(location), location])).values()];
+  // Filled by index, so the output order does not depend on which request finished first.
+  const outcomes: (CompareEntry | { location: string; error: string })[] = [];
+
+  await forEachLimit(wanted, CONCURRENCY, async (location, index) => {
+    try {
+      const forecast = await client.snowForecast(location, units);
+      // Ask for the place the forecast returned. Trying the name again could match a different one.
+      const place = forecast.slug ?? forecast.id;
+      let report: CompareEntry["report"];
+      if (withReports) {
+        report = place == null ? { error: "The forecast did not identify its location, so no report was fetched." } : await client.snowReport(place, units).catch(reportFailure);
+      }
+      outcomes[index] = { forecast, report };
+    } catch (error) {
+      if (!(error instanceof OpenSnowError) || error.isKeyProblem) throw error;
+      outcomes[index] = { location: String(location), error: error.message };
+    }
+  });
+
+  // Two spellings can turn out to be the same place.
+  const seen = new Set<string | number>();
+  const found = outcomes.filter((outcome): outcome is CompareEntry => {
+    if (!("forecast" in outcome)) return false;
+    const place = placeOf(outcome);
+    if (place == null) return true;
+    return !seen.has(place) && Boolean(seen.add(place));
+  });
+  return { found, failed: outcomes.filter((outcome) => "error" in outcome) };
+}
+
+const placeOf = ({ forecast }: CompareEntry) => forecast.slug ?? forecast.id;
+
 const slugKey = (location: string | number) => slugCandidates(location)[0]!;
+
+const nothingFound = (failed: { location: string; error: string }[]) =>
+  new OpenSnowError("not_found", `No forecast for any of these. ${failed.map((failure) => `${failure.location}: ${failure.error}`).join(" | ")}`);
 
 function reportFailure(error: unknown): { error: string } {
   if (!(error instanceof OpenSnowError) || error.isKeyProblem) throw error;
