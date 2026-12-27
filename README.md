@@ -78,7 +78,7 @@ This is not OpenSnow's forecast, and it has no lift, terrain or resort snow repo
 
 ### Reading the free numbers
 
-- **Every amount has a range.** `expected` is the middle of the four models, and `low` and `high` are the lowest and highest. A wide range means they disagree.
+- **Every amount has a range.** `expected` is the middle of the weather models, and `low` and `high` are the lowest and highest. A wide range means they disagree. `models` says how many covered the whole period, usually three or four.
 - **Storms are `likely` or `possible`.** Likely means the middle of the models reaches 12 inches (30 cm) in 7 days. Possible means at least one model does.
 - **Forecasts are for halfway up the lifts.** Every result says the height it used. For another height, give a point instead of a name: `Upper Bowl = 47.745 -121.089 1700m`.
 - **Past snow is modeled, not measured.** `measured_snow_depth` is a real reading. Snow settles, so the change in depth is less than what fell.
