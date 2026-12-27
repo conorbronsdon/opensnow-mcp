@@ -2,7 +2,7 @@
 
 Unofficial, read-only MCP server for ski snow forecasts. TypeScript, stdio only. The `snow_` tools use free public sources and need no key. The `opensnow_` tools need an OpenSnow partner key and are listed only when one is set.
 
-`npm test` builds and runs everything. `npm run lint` type-checks. Tests never use the network.
+`npm test` builds and runs everything. `npm run lint` type-checks. Tests never use the network. After `npm test`, `node scripts/check-install.mjs` packs the build and installs it with npx, which does use the network. CI runs both on Linux, Windows and Mac.
 
 ## Layout
 
