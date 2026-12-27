@@ -2,17 +2,17 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.conorbronsdon/opensnow-mcp",
   "title": "OpenSnow MCP Server (unofficial)",
-  "description": "Unofficial OpenSnow server: snow forecasts, resort reports, Daily Snow, alerts. Needs a partner key.",
+  "description": "Ski resort snow forecasts, history and storms. No key needed; adds OpenSnow with a partner key.",
   "repository": {
     "url": "https://github.com/conorbronsdon/opensnow-mcp",
     "source": "github"
   },
-  "version": "0.1.0",
+  "version": "0.2.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@conorbronsdon/opensnow-mcp",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"
@@ -20,18 +20,18 @@
       "environmentVariables": [
         {
           "name": "OPENSNOW_API_KEY",
-          "description": "OpenSnow partner API key. Request one at https://opensnow.com/api/start",
-          "isRequired": true,
+          "description": "Optional OpenSnow partner API key, which adds the OpenSnow tools. Request one at https://opensnow.com/api/start",
+          "isRequired": false,
           "isSecret": true
         },
         {
           "name": "OPENSNOW_FAVORITES",
-          "description": "Comma-separated resorts for the morning report, for example alta,snowbird",
+          "description": "Resorts for the morning report, separated by semicolons, for example Stevens Pass; Alta",
           "isRequired": false
         },
         {
           "name": "OPENSNOW_WATCH",
-          "description": "Comma-separated farther resorts to mention only when a storm is coming",
+          "description": "Farther resorts to mention only when a storm is coming, separated by semicolons",
           "isRequired": false
         }
       ]

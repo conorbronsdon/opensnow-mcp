@@ -1,6 +1,6 @@
-# opensnow-mcp: stdio MCP server for the OpenSnow partner API
+# opensnow-mcp: stdio MCP server for ski snow forecasts
 # Build:  docker build -t opensnow-mcp .
-# Run:    docker run -i --rm -e OPENSNOW_API_KEY opensnow-mcp
+# Run:    docker run -i --rm -e OPENSNOW_FAVORITES="Stevens Pass; Alta" opensnow-mcp
 
 FROM node:22-alpine AS builder
 WORKDIR /app
@@ -15,8 +15,8 @@ ENV NODE_ENV=production
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts
 COPY --from=builder /app/dist ./dist
+COPY data ./data
 
-# The server starts and lists its tools without OPENSNOW_API_KEY; calls then
-# return an error that says how to get a key.
+# Without OPENSNOW_API_KEY, only the free public tools are listed.
 USER node
 CMD ["node", "dist/index.js"]
