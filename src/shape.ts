@@ -339,8 +339,8 @@ export function shapeComparison(entries: CompareEntry[], failed: { location: str
           ? (facts?.report_age_hours ?? Infinity) <= MAX_REPORT_AGE_HOURS
             ? null
             : "The report is too old, or has no date, so its 24-hour snow is not from the last 24 hours."
-          : new Set(compared.map((day) => day.date)).size < dates.length || compared.length > dates.length
-            ? "The forecast is missing for some of the dates or lists one twice, so the total can't be trusted."
+          : compared.length < dates.length
+            ? "The forecast is missing for some of the dates, so the real amount may be higher."
             : null;
     return {
       value,

@@ -446,6 +446,22 @@ describe("opensnow_morning_report", () => {
     expect(data.storms.unknown_days_missing.map((place: { name: string }) => place.name)).toEqual(["Dry", "Blank"]);
   });
 
+  it("keeps both ski days when clocks go forward between them", async () => {
+    // 5 PM in Denver on March 13 and 14, 2027: 23 hours apart, and the same date in UTC.
+    const spring = { forecast_snow_daily: ["2027-03-14T00:00:00Z", "2027-03-14T23:00:00Z"].map((display_at, i) => ({ ...snowTotal(`D${i}`, 4), display_at })) };
+    const { call } = await connect({ "/forecast/snow-detail/home": forecast("home", "Home", spring) });
+    const { data } = await call("opensnow_snow_forecast", { location: "home" });
+    expect(data.total).toEqual({ expected: 8, ski_days_counted: 2 });
+    expect(data.ski_days.map((day: { date: string }) => day.date)).toEqual(["2027-03-13", "2027-03-14"]);
+  });
+
+  it("does not make a storm out of a day listed twice", async () => {
+    const twice = { forecast_snow_daily: [snowTotal("D1", 7), snowTotal("D1", 7), ...days(0, 0, 0, 0, 0).forecast_snow_daily.slice(1)] };
+    const { data } = await morning({}, { ...routes, "/forecast/snow-detail/dry": forecast("dry", "Dry", twice) });
+    expect(data.storms.places.map((place: { name: string }) => place.name)).toEqual(["Far"]);
+    expect(data.storms.unknown_days_missing.map((place: { name: string }) => place.name)).toContain("Dry");
+  });
+
   it("says when it skips a day that one favorite has and another lacks", async () => {
     const late = { forecast_snow_daily: [1, 2, 3, 4].map((day) => snowTotal(`D${day}`, 1, null, null, day)) };
     const { data } = await morning({}, { ...routes, "/forecast/snow-detail/local": forecast("local", "Local", late) });

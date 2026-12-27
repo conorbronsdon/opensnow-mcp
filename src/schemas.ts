@@ -67,8 +67,12 @@ export const SnowForecastResponse = z.object({
   forecast_current: Period.nullish(),
   forecast_hourly: list(Period).nullish(),
   forecast_semi_daily: list(Period),
-  /** A null day becomes an empty one, not a gap that closes up: which days are missing matters. */
-  forecast_snow_daily: list(SnowTotal),
+  /** Ski days end a day apart (23 hours when clocks go forward). Closer than that is one day listed twice, and neither amount can be trusted. */
+  forecast_snow_daily: list(SnowTotal).transform((days) => {
+    const ends = days.map((day) => Date.parse(day.display_at ?? ""));
+    const repeated = (end: number) => ends.filter((other) => Math.abs(other - end) < 20 * 3_600_000).length > 1;
+    return days.map((day, i) => (repeated(ends[i]!) ? { ...day, precip_snow: null, precip_snow_min: null, precip_snow_max: null } : day));
+  }),
   forecast_snow_summary: list(SnowTotal).nullish(),
 });
 
