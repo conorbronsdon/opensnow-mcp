@@ -195,7 +195,9 @@ jobs:
             exit 1
           fi
           # The README's install command downloads this file by this exact name.
-          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP"
+          # Taken from npm, which serves this version by now, so the two are the same file.
+          npm pack "$(node -p "require('./package.json').name")@$VERSION" --pack-destination "$RUNNER_TEMP"
           ASSET="$RUNNER_TEMP/opensnow-mcp-$VERSION.tgz"
           mv "$RUNNER_TEMP/conorbronsdon-opensnow-mcp-$VERSION.tgz" "$ASSET"
+          tar tzf "$ASSET" package/dist/index.js
           gh release create "v$VERSION" "$ASSET" --target "$TARGET" --generate-notes

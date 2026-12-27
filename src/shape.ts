@@ -379,6 +379,7 @@ export function shapeComparison(entries: CompareEntry[], failed: { location: str
 
 type DateRange = Pick<CompareOptions, "from" | "to">;
 
+const noAmounts = (dates: string[]) => `No forecast has a snow amount for: ${dates.join(", ")}.`;
 const notCounted = (dates: string[]) => `Not counted, because not every forecast covers them: ${dates.join(", ")}.`;
 
 /** Days with no date stay in, because leaving them out would hide them. */
@@ -397,7 +398,7 @@ function sharedDates(resorts: { date: string | null; expected: number | null }[]
   const dates = shared.filter((date) => inRange(date, range) && known.has(date));
   const left = [...known].filter((date) => inRange(date, range) && !dates.includes(date)).sort();
   const blank = shared.filter((date) => inRange(date, range) && !known.has(date));
-  const notes = left.length ? [notCounted(left)] : [];
+  const notes = [...(left.length ? [notCounted(left)] : []), ...(blank.length ? [noAmounts(blank)] : [])];
 
   if (range.from || range.to) {
     const covers = shared.length ? `These forecasts share ${shared[0]} to ${shared.at(-1)}.` : "These forecasts share no dates.";
@@ -431,6 +432,8 @@ export function shapeMorningReport(
   watched: { found: CompareEntry[]; failed: Failure[] },
   alerts: AlertsData | { error: string } | undefined,
   requestedAlerts: string[],
+  /** Names of places OpenSnow gave no slug or id for, so alerts could not be requested. */
+  unidentified: string[],
   options: MorningOptions,
 ) {
   const { units, now, nextDays, stormAmount } = options;
@@ -440,7 +443,8 @@ export function shapeMorningReport(
   const early = (date: string) => !dates.length || date <= dates.at(-1)!;
   const skipped = shared.left.filter(early);
   const blank = shared.blank.filter(early);
-  const notes = [...(skipped.length ? [notCounted(skipped)] : []), ...(blank.length ? [`No favorite has a snow amount for: ${blank.join(", ")}.`] : [])];
+  const notes = [...(skipped.length ? [notCounted(skipped)] : []), ...(blank.length ? [noAmounts(blank)] : [])];
+  if (dates.length < nextDays) notes.push(`Only ${dates.length} of the ${nextDays} ski days asked for could be compared.`);
   const ranking = favorites.found.length
     ? shapeComparison(favorites.found, [], { units, now, rankBy: "forecast_total", from: dates[0], to: dates.at(-1) })
     : undefined;
@@ -473,7 +477,7 @@ export function shapeMorningReport(
       below_that: short(rest.filter(complete)),
       unknown_days_missing: short(rest.filter((place) => !complete(place))),
     },
-    ...(alerts && { alerts: "error" in alerts ? { error: `Alerts were not checked. ${alerts.error}` } : alertFacts(alerts, requestedAlerts) }),
+    ...(alerts && { alerts: "error" in alerts ? { error: `Alerts were not checked. ${alerts.error}` } : { ...alertFacts(alerts, requestedAlerts), ...(unidentified.length > 0 && { not_requested: unidentified, not_requested_reason: "OpenSnow did not identify these places, so their alerts were not checked." }) } }),
     ...(failed.length > 0 && { failed }),
   };
 }

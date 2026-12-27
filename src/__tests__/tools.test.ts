@@ -224,14 +224,15 @@ describe("opensnow_compare_resorts", () => {
 
   it.each([
     ["not when they miss different days", days(9, null, 1), days(null, 2, 2), [[null, "Spike"], [null, "Steady"]], [11, 12, 13], undefined],
-    ["on the dates both list, naming the ones left out", { forecast_snow_daily: [snowTotal("D1", 9), null, snowTotal("D3", 1, null, null, 2)] }, days(2, 3, null), [[null, "Steady"], [1, "Spike"]].reverse(), [11, 13], "2026-01-12"],
-    ["when all stop at the same day", days(9, 1, null), days(2, 2, null), [[1, "Spike"], [2, "Steady"]], [11, 12], undefined],
+    ["on the dates both list, naming the ones left out", { forecast_snow_daily: [snowTotal("D1", 9), null, snowTotal("D3", 1, null, null, 2)] }, days(2, 3, null), [[null, "Steady"], [1, "Spike"]].reverse(), [11, 13], "Not counted, because not every forecast covers them: 2026-01-12."],
+    ["when all stop at the same day", days(9, 1, null), days(2, 2, null), [[1, "Spike"], [2, "Steady"]], [11, 12], "No forecast has a snow amount for: 2026-01-13."],
+    ["when all miss a day in the middle", days(9, null, 1), days(2, null, 2), [[1, "Spike"], [2, "Steady"]], [11, 13], "No forecast has a snow amount for: 2026-01-12."],
   ])("ranks equally partial forecasts: %s", async (_, spike, steady, expected, dates, leftOut) => {
     const { call } = await connect({ "/forecast/snow-detail/spike": forecast("spike", "Spike", spike), "/forecast/snow-detail/steady": forecast("steady", "Steady", steady) });
     const { data } = await call("opensnow_compare_resorts", { locations: ["spike", "steady"], include_reports: false });
     expect(ranks(data)).toEqual(expected);
     expect(data.dates_compared).toEqual(dates.map((date) => `2026-01-${date}`));
-    expect(data.dates_note).toEqual(leftOut && expect.stringContaining(`not every forecast covers them: ${leftOut}.`));
+    expect(data.dates_note).toBe(leftOut);
   });
 
   it("compares only the dates asked for, wind and rain included", async () => {
@@ -446,7 +447,7 @@ describe("opensnow_morning_report", () => {
     const lost = forecast("dry", "Dry", { ...days(0, 0, 0, 0, 0), slug: null, id: null });
     const alerts = { "/forecast/snow-display/home,local,far,blank": routes["/forecast/snow-display/home,local,far,dry,blank"] };
     const { data } = await morning({}, { ...routes, ...alerts, "/forecast/snow-detail/dry": lost });
-    expect(data.alerts.not_checked).toEqual(["blank", "Dry"]);
+    expect(data.alerts).toMatchObject({ not_checked: ["blank"], not_requested: ["Dry"], not_requested_reason: expect.stringContaining("not checked") });
     const only = await morning({ favorites: ["dry"], watch: [] }, { "/forecast/snow-detail/dry": lost });
     expect(only.data.alerts.error).toMatch(/^Alerts were not checked\. /);
   });
@@ -478,7 +479,21 @@ describe("opensnow_morning_report", () => {
   it("says when a day has no amount at any favorite", async () => {
     const { data } = await morning({}, { ...routes, "/forecast/snow-detail/home": forecast("home", "Home", days(null, 1, 1)), "/forecast/snow-detail/local": forecast("local", "Local", days(null, 2, 2)) });
     expect(data.favorites.dates_compared).toEqual(["2026-01-12", "2026-01-13"]);
-    expect(data.favorites.dates_note).toBe("No favorite has a snow amount for: 2026-01-11.");
+    expect(data.favorites.dates_note).toBe("No forecast has a snow amount for: 2026-01-11.");
+  });
+
+  it("says when fewer days could be compared than asked for", async () => {
+    const { data } = await morning({}, { ...routes, "/forecast/snow-detail/local": forecast("local", "Local", days(2)) });
+    expect(data.favorites.dates_note).toBe("Only 1 of the 2 ski days asked for could be compared.");
+  });
+
+  it("keeps a watched resort when neither it nor a favorite is identified", async () => {
+    const unnamed = { slug: null, id: null };
+    const { data } = await morning({ favorites: ["home"], watch: ["far"] }, {
+      "/forecast/snow-detail/home": forecast("home", "Home", { ...days(1, 1, 0, 0, 0), ...unnamed }),
+      "/forecast/snow-detail/far": forecast("far", "Far", { ...days(0, 5, 15, 0, 0), ...unnamed }),
+    });
+    expect(data.storms.places.map((place: { name: string }) => place.name)).toEqual(["Far"]);
   });
 
   it("lists a watched resort once when another spelling is a favorite", async () => {

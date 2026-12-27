@@ -76,12 +76,12 @@ export const TOOLS: Tool[] = [
       const near = await fetchResorts(client, mine, units, true);
       const far = await fetchResorts(client, others, units, false);
       const nearby = new Set(near.found.map(placeOf));
-      far.found = far.found.filter((entry) => !nearby.has(placeOf(entry)));
+      far.found = far.found.filter((entry) => placeOf(entry) == null || !nearby.has(placeOf(entry)));
       const slugs = [...near.found, ...far.found].flatMap((entry) => placeOf(entry) ?? []).map(String);
       if (near.found.length + far.found.length === 0) throw nothingFound([...near.failed, ...far.failed]);
       const unidentified = [...near.found, ...far.found].flatMap((entry) => (placeOf(entry) == null ? [entry.forecast.name ?? "unnamed place"] : []));
       const alerts = slugs.length ? await client.alerts(slugs).catch(reportFailure) : { error: "OpenSnow did not identify any of these places." };
-      return shapeMorningReport(near, far, alerts, [...slugs, ...unidentified], { units, now: now(), nextDays: next_days, stormAmount: storm_amount ?? (units === "metric" ? 30 : 12) });
+      return shapeMorningReport(near, far, alerts, slugs, unidentified, { units, now: now(), nextDays: next_days, stormAmount: storm_amount ?? (units === "metric" ? 30 : 12) });
     },
   }),
   tool({
