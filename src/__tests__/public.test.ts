@@ -24,10 +24,11 @@ interface Weather {
   all?: Record<string, number | null>;
   gust?: number;
   rain?: Record<string, number>;
+  showers?: Record<string, number | null>;
 }
 
 /** Open-Meteo's answer for one place: 15 days back, 8 ahead, from local midnight. */
-function openMeteo({ offset = DENVER, snow = {}, all = {}, gust = 20, rain = {} }: Weather = {}) {
+function openMeteo({ offset = DENVER, snow = {}, all = {}, gust = 20, rain = {}, showers = {} }: Weather = {}) {
   const midnight = Math.floor((NOW.getTime() / 1000 + offset) / 86_400) * 86_400 - offset;
   const time = Array.from({ length: 23 * 24 }, (_, i) => midnight - 15 * 86_400 + i * HOUR);
   const local = time.map((at) => new Date((at + offset) * 1000).toISOString().slice(0, 13));
@@ -41,6 +42,7 @@ function openMeteo({ offset = DENVER, snow = {}, all = {}, gust = 20, rain = {} 
     };
     add("snowfall", "cm", local.map((hour) => (hour in amounts ? amounts[hour]! : 0)));
     add("rain", "mm", local.map((hour) => rain[hour] ?? 0));
+    add("showers", "mm", local.map((hour) => (hour in showers ? showers[hour]! : 0)));
     add("temperature_2m", "°C", local.map((_, i) => (i % 24 === 12 ? 0 : -10)));
     add("wind_gusts_10m", "km/h", local.map(() => gust));
   }
@@ -166,6 +168,12 @@ describe("snow_forecast", () => {
     expect(recent_snow).toMatchObject({ through: "2026-01-10", last_3_days: { expected: 3 }, last_7_days: { expected: 7 + 8 }, last_14_days: { expected: 15 + 16, models: 4 } });
     expect(recent_snow.by_ski_day).toHaveLength(14);
     expect(recent_snow.by_ski_day[0]).toMatchObject({ date: "2025-12-28", expected: 16 });
+  });
+
+  it("counts showers as rain, and doesn't guess when they are missing", async () => {
+    const rain = { "2026-01-11T13": 10 };
+    expect((await forecastFor({ rain, showers: { "2026-01-11T13": 2, "2026-01-11T14": 0.5 } })).ski_days[0]).toMatchObject({ rain: 12.5 });
+    expect((await forecastFor({ rain, showers: { "2026-01-11T14": null } })).ski_days[0]).toMatchObject({ rain: null, expected: 0, models: 4 });
   });
 
   it("converts units", async () => {

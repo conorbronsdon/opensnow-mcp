@@ -9,7 +9,7 @@ const DENVER = -7 * HOUR;
 /** 7:20 AM on Sunday, January 11 in Denver. */
 const NOW = "2026-01-11T14:20:00Z";
 const [GFS, ECMWF, ICON, GEM] = MODEL_IDS as [Model, Model, Model, Model];
-const UNITS = { snowfall: "cm", rain: "mm", temperature_2m: "°C", wind_gusts_10m: "km/h", freezing_level_height: "m" };
+const UNITS = { snowfall: "cm", rain: "mm", showers: "mm", temperature_2m: "°C", wind_gusts_10m: "km/h", freezing_level_height: "m" };
 type Field = keyof typeof UNITS;
 
 interface Weather {
@@ -66,9 +66,9 @@ describe("snow_forecast by part of day", () => {
   it("is off by default, and then costs nothing extra", async () => {
     const plain = await run({}, { by_part_of_day: false });
     expect(plain.data).not.toHaveProperty("parts_of_day");
-    expect(plain.requested).toEqual([["snowfall", "rain", "temperature_2m", "wind_gusts_10m"]]);
+    expect(plain.requested).toEqual([["snowfall", "rain", "showers", "temperature_2m", "wind_gusts_10m"]]);
     const detailed = await run();
-    expect(detailed.requested).toEqual([["snowfall", "rain", "temperature_2m", "wind_gusts_10m", "freezing_level_height"]]);
+    expect(detailed.requested).toEqual([["snowfall", "rain", "showers", "temperature_2m", "wind_gusts_10m", "freezing_level_height"]]);
     const { parts_of_day: _, ...rest } = detailed.data;
     expect(rest).toEqual(plain.data);
   });

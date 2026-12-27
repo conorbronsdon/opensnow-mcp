@@ -202,7 +202,7 @@ const unexpected = (source: string, what: string) =>
   new OpenSnowError("bad_response", `${source} sent an unexpected ${what}. It may have changed; please report this at https://github.com/conorbronsdon/opensnow-mcp/issues.`);
 
 /** The hourly fields asked for, and the unit each must come back in. */
-const UNITS: Record<string, string> = { snowfall: "cm", rain: "mm", temperature_2m: "°C", wind_gusts_10m: "km/h" };
+const UNITS: Record<string, string> = { snowfall: "cm", rain: "mm", showers: "mm", temperature_2m: "°C", wind_gusts_10m: "km/h" };
 /** Metres above sea level. Only GFS and ICON have it. */
 export const FREEZING_LEVEL = { freezing_level_height: "m" };
 
@@ -219,7 +219,10 @@ function byModel({ hourly: { time, ...hourly }, hourly_units, utc_offset_seconds
       if (list && (list.length !== time.length || wrongUnit)) throw unexpected("Open-Meteo", "length or unit");
       return [field, list ?? time.map(() => null)] as const;
     });
-    if (found.some(([field, list]) => field === "snowfall" && list.some((value) => value !== null))) values[model] = Object.fromEntries(found);
+    if (!found.some(([field, list]) => field === "snowfall" && list.some((value) => value !== null))) continue;
+    // Open-Meteo leaves showers out of rain. Without both, the hour's rain is unknown.
+    const { showers, ...rest } = Object.fromEntries(found);
+    values[model] = { ...rest, rain: rest.rain!.map((rain, hour) => (rain === null || showers![hour] == null ? null : rain + showers![hour]!)) };
   }
   return { time, offset: utc_offset_seconds, values };
 }

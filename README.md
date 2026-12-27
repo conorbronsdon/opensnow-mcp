@@ -33,7 +33,7 @@ It works on Mac, Windows and Linux. You don't need a key.
 2. Open your MCP client's config file:
    - **Claude Desktop:** Settings, then Developer, then Edit Config. The file is usually `~/Library/Application Support/Claude/claude_desktop_config.json` on a Mac and `%APPDATA%\Claude\claude_desktop_config.json` on Windows.
    - **Claude Code:** `.mcp.json` in your project folder.
-3. Add this, with your own resorts:
+3. Add this, with your own resorts. If the file already lists servers, add only the `"snow"` part to them:
 
    ```json
    {
@@ -50,7 +50,7 @@ It works on Mac, Windows and Linux. You don't need a key.
    }
    ```
 
-4. Quit the app fully and open it again. On Windows, closing the window leaves Claude Desktop running, so quit it from the system tray. Claude Code asks you to approve the server the first time.
+4. Quit the app fully and open it again. Closing the window leaves Claude Desktop running: quit it with Cmd+Q on a Mac, or from the system tray on Windows. Claude Code asks you to approve the server the first time.
 5. Ask for your morning snow report.
 
 | Setting | What it does |
