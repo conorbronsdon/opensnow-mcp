@@ -305,6 +305,8 @@ export interface CompareOptions {
   /** Ski dates to compare, YYYY-MM-DD, inclusive. Open-ended when left out. */
   from?: string;
   to?: string;
+  /** The exact dates to rank on, when the caller has already worked them out. */
+  dates?: string[];
 }
 
 export function shapeComparison(entries: CompareEntry[], failed: { location: string; error: string }[], options: CompareOptions) {
@@ -313,7 +315,7 @@ export function shapeComparison(entries: CompareEntry[], failed: { location: str
     report,
     days: forecast.forecast_snow_daily.map((day) => skiDay(day, forecast.timezone)),
   }));
-  const { dates, note } = sharedDates(resorts.map(({ days }) => days), options);
+  const { dates, note } = options.dates ? { dates: options.dates, note: undefined } : sharedDates(resorts.map(({ days }) => days), options);
 
   const rows = resorts.map(({ forecast, report, days }) => {
     // A resort that is missing a day looks less snowy than it is, so it needs a number for every date to be ranked.
@@ -379,10 +381,12 @@ export function shapeComparison(entries: CompareEntry[], failed: { location: str
 
 type DateRange = Pick<CompareOptions, "from" | "to">;
 
-/** Every date from first to last, both included. */
+const addDays = (date: string, days: number) => new Date(Date.parse(date) + days * 24 * HOUR).toISOString().slice(0, 10);
+
+/** Every date from first to last, both included. Stops after a month, so one absurd date can't flood a note. */
 function calendar(first?: string, last?: string): string[] {
   const dates: string[] = [];
-  if (first && last) for (let time = Date.parse(first); time <= Date.parse(last); time += 24 * HOUR) dates.push(new Date(time).toISOString().slice(0, 10));
+  if (first && last) for (let date = first; date <= last && dates.length < 31; date = addDays(date, 1)) dates.push(date);
   return dates;
 }
 
@@ -447,15 +451,17 @@ export function shapeMorningReport(
 ) {
   const { units, now, nextDays, stormAmount } = options;
   const shared = sharedDates(favorites.found.map(({ forecast }) => forecast.forecast_snow_daily.map((day) => skiDay(day, forecast.timezone))), {});
-  const dates = shared.dates.slice(0, nextDays);
-  // An earlier day that one forecast lacks would otherwise be skipped without a word.
-  const early = (date: string) => !dates.length || date <= dates.at(-1)!;
-  const skipped = shared.left.filter(early);
-  const blank = shared.blank.filter(early);
+  // The next days on the calendar. A later day never stands in for one that is missing.
+  const firstDay = [...shared.dates, ...shared.left, ...shared.blank].sort()[0];
+  const window = firstDay ? calendar(firstDay, addDays(firstDay, nextDays - 1)) : [];
+  const inWindow = (date: string) => window.includes(date);
+  const dates = shared.dates.filter(inWindow);
+  const skipped = shared.left.filter(inWindow);
+  const blank = shared.blank.filter(inWindow);
   const notes = [...(skipped.length ? [notCounted(skipped)] : []), ...(blank.length ? [noAmounts(blank)] : [])];
   if (dates.length < nextDays) notes.push(`Only ${dates.length} of the ${nextDays} ski days asked for could be compared.`);
   const ranking = favorites.found.length
-    ? shapeComparison(favorites.found, [], { units, now, rankBy: "forecast_total", from: dates[0], to: dates.at(-1) })
+    ? shapeComparison(favorites.found, [], { units, now, rankBy: "forecast_total", from: firstDay, to: window.at(-1), dates })
     : undefined;
 
   const outlook = [...favorites.found, ...watched.found].map(({ forecast }) => {
@@ -464,6 +470,7 @@ export function shapeMorningReport(
       name: forecast.name ?? null,
       link_url: forecast.attribution?.link_url ?? null,
       total: skiDayTotal(forecast),
+      known: [...new Set(days.flatMap((day) => (day.date !== null && day.expected !== null ? [day.date] : [])))].sort(),
       ski_days: days.filter((day) => day.expected !== 0).map(({ ends_at_utc: _, ...day }) => day),
     };
   });
@@ -471,7 +478,7 @@ export function shapeMorningReport(
   const isStorm = ({ total }: (typeof outlook)[number]) => total.expected !== null && total.expected >= stormAmount;
   const short = (places: typeof outlook) => places.map(({ name, total }) => ({ name, total }));
   // Missing days could hold a storm, so a low total only counts as low when the forecast is complete.
-  const complete = ({ total }: (typeof outlook)[number]) => total.ski_days_counted >= FORECAST_DAYS;
+  const complete = ({ known }: (typeof outlook)[number]) => known.length >= FORECAST_DAYS && known.length === calendar(known[0], known.at(-1)).length;
   const rest = outlook.filter((place) => !isStorm(place)).sort(bySnow);
   const failed = [...favorites.failed, ...watched.failed];
   const first = favorites.found[0] ?? watched.found[0];
@@ -482,7 +489,7 @@ export function shapeMorningReport(
     storms: {
       at_least: stormAmount,
       over: "the whole forecast, about 5 days",
-      places: outlook.filter(isStorm).sort(bySnow),
+      places: outlook.filter(isStorm).sort(bySnow).map(({ known: _, ...place }) => place),
       below_that: short(rest.filter(complete)),
       unknown_days_missing: short(rest.filter((place) => !complete(place))),
     },

@@ -258,6 +258,13 @@ describe("opensnow_compare_resorts", () => {
     expect((await compare({ from_date: "2026-01-12" })).dates_compared).toEqual(["2026-01-12", "2026-01-13"]);
   });
 
+  it("keeps the note short when one date is absurd", async () => {
+    const stray = { forecast_snow_daily: [...days(1, 1).forecast_snow_daily, { ...snowTotal("D9", 1), display_at: "2036-01-12T01:00:00Z" }] };
+    const { call } = await connect({ ...three, "/forecast/snow-detail/spike": forecast("spike", "Spike", stray) });
+    const { data } = await call("opensnow_compare_resorts", { locations: ["spike", "steady"], include_reports: false });
+    expect(data.dates_note.length).toBeLessThan(700);
+  });
+
   it("says which of the dates asked for it can't cover", async () => {
     const { call } = await connect(three);
     const compare = (args: object) => call("opensnow_compare_resorts", { locations: ["spike", "steady"], include_reports: false, ...args });
@@ -429,6 +436,8 @@ describe("opensnow_morning_report", () => {
   it.each([
     ["missing days", days(2, null, null, null, null)],
     ["a short forecast", days(2, 0, 0, 0)],
+    ["five days that skip one", days(2, 0, null, 0, 0, 0)],
+    ["a day with no date", { forecast_snow_daily: [...days(2, 0, 0, 0).forecast_snow_daily, { ...snowTotal("D5", 0), display_at: null }] }],
   ])("does not call a place quiet with %s", async (_, partial) => {
     const { data } = await morning({}, { ...routes, "/forecast/snow-detail/dry": forecast("dry", "Dry", partial) });
     expect(data.storms.unknown_days_missing.map((place: { name: string }) => place.name)).toEqual(["Dry", "Blank"]);
@@ -437,8 +446,8 @@ describe("opensnow_morning_report", () => {
   it("says when it skips a day that one favorite has and another lacks", async () => {
     const late = { forecast_snow_daily: [1, 2, 3, 4].map((day) => snowTotal(`D${day}`, 1, null, null, day)) };
     const { data } = await morning({}, { ...routes, "/forecast/snow-detail/local": forecast("local", "Local", late) });
-    expect(data.favorites.dates_compared).toEqual(["2026-01-12", "2026-01-13"]);
-    expect(data.favorites.dates_note).toBe("Not counted, because not every forecast covers them: 2026-01-11.");
+    expect(data.favorites.dates_compared).toEqual(["2026-01-12"]);
+    expect(data.favorites.dates_note).toBe("Not counted, because not every forecast covers them: 2026-01-11. Only 1 of the 2 ski days asked for could be compared.");
     expect((await morning()).data.favorites).not.toHaveProperty("dates_note");
     // A later day only one of them has doesn't matter for the next two.
     const longer = await morning({}, { ...routes, "/forecast/snow-detail/local": forecast("local", "Local", days(2, 3, 0, 0, 0, 4)) });
@@ -480,13 +489,23 @@ describe("opensnow_morning_report", () => {
 
   it("says when a day has no amount at any favorite", async () => {
     const { data } = await morning({}, { ...routes, "/forecast/snow-detail/home": forecast("home", "Home", days(null, 1, 1)), "/forecast/snow-detail/local": forecast("local", "Local", days(null, 2, 2)) });
-    expect(data.favorites.dates_compared).toEqual(["2026-01-12", "2026-01-13"]);
-    expect(data.favorites.dates_note).toBe("No forecast has a snow amount for: 2026-01-11.");
+    expect(data.favorites.dates_compared).toEqual(["2026-01-12"]);
+    expect(data.favorites.dates_note).toBe("No forecast has a snow amount for: 2026-01-11. Only 1 of the 2 ski days asked for could be compared.");
+    // A blank day after the window doesn't matter.
+    const tail = days(1, 1, null, 2);
+    const fine = await morning({}, { ...routes, "/forecast/snow-detail/home": forecast("home", "Home", tail), "/forecast/snow-detail/local": forecast("local", "Local", tail) });
+    expect(fine.data.favorites).not.toHaveProperty("dates_note");
+    // With neither day known, nobody is ranked on a later one.
+    const later = days(null, null, 9);
+    const none = await morning({}, { ...routes, "/forecast/snow-detail/home": forecast("home", "Home", later), "/forecast/snow-detail/local": forecast("local", "Local", later) });
+    expect(none.data.favorites.dates_compared).toEqual([]);
+    expect(none.data.favorites.resorts.map((row: { rank: number | null }) => row.rank)).toEqual([null, null]);
+    expect(none.data.favorites.dates_note).toContain("Only 0 of the 2");
   });
 
   it("says when fewer days could be compared than asked for", async () => {
     const { data } = await morning({}, { ...routes, "/forecast/snow-detail/local": forecast("local", "Local", days(2)) });
-    expect(data.favorites.dates_note).toBe("Only 1 of the 2 ski days asked for could be compared.");
+    expect(data.favorites.dates_note).toBe("Not counted, because not every forecast covers them: 2026-01-12. Only 1 of the 2 ski days asked for could be compared.");
   });
 
   it("keeps a watched resort when neither it nor a favorite is identified", async () => {
