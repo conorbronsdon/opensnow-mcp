@@ -226,6 +226,8 @@ describe("opensnow_compare_resorts", () => {
     ["not when they miss different days", days(9, null, 1), days(null, 2, 2), [[null, "Spike"], [null, "Steady"]], [11, 12, 13], undefined],
     ["on the dates both list, naming the ones left out", { forecast_snow_daily: [snowTotal("D1", 9), null, snowTotal("D3", 1, null, null, 2)] }, days(2, 3, null), [[null, "Steady"], [1, "Spike"]].reverse(), [11, 13], "Not counted, because not every forecast covers them: 2026-01-12."],
     ["when all stop at the same day", days(9, 1, null), days(2, 2, null), [[1, "Spike"], [2, "Steady"]], [11, 12], "No forecast has a snow amount for: 2026-01-13."],
+    ["when no forecast lists a day at all", { forecast_snow_daily: [snowTotal("D1", 9), null, snowTotal("D3", 1, null, null, 2)] }, { forecast_snow_daily: [snowTotal("D1", 2), null, snowTotal("D3", 2, null, null, 2)] }, [[1, "Spike"], [2, "Steady"]], [11, 13], "No forecast has a snow amount for: 2026-01-12."],
+    ["not when some of the snow has no date", { forecast_snow_daily: [snowTotal("D1", 1), { ...snowTotal("D2", 20), display_at: null }] }, days(2), [[1, "Steady"], [null, "Spike"]], [11], undefined],
     ["when all miss a day in the middle", days(9, null, 1), days(2, null, 2), [[1, "Spike"], [2, "Steady"]], [11, 13], "No forecast has a snow amount for: 2026-01-12."],
   ])("ranks equally partial forecasts: %s", async (_, spike, steady, expected, dates, leftOut) => {
     const { call } = await connect({ "/forecast/snow-detail/spike": forecast("spike", "Spike", spike), "/forecast/snow-detail/steady": forecast("steady", "Steady", steady) });
@@ -267,7 +269,7 @@ describe("opensnow_compare_resorts", () => {
     expect((await compare({ from_date: "2026-02-01" })).text).toContain("No forecast for the dates you asked for. These forecasts share 2026-01-11 to 2026-01-13.");
     expect((await compare({ from_date: "2026-01-13", to_date: "2026-01-11" })).text).toBe("from_date is after to_date.");
     const blank = await connect({ "/forecast/snow-detail/spike": forecast("spike", "Spike", days(1, null)), "/forecast/snow-detail/steady": forecast("steady", "Steady", days(1, null)) });
-    expect((await blank.call("opensnow_compare_resorts", { locations: ["spike", "steady"], from_date: "2026-01-12" })).text).toContain("gives no snow amounts for them: 2026-01-12.");
+    expect((await blank.call("opensnow_compare_resorts", { locations: ["spike", "steady"], from_date: "2026-01-12" })).text).toContain("gives no snow amounts for these dates: 2026-01-12.");
     expect((await compare({ from_date: "Saturday" })).text).toContain("Use YYYY-MM-DD");
   });
 

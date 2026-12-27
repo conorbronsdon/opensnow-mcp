@@ -329,10 +329,10 @@ export function shapeComparison(entries: CompareEntry[], failed: { location: str
 
     const value = { forecast_total: total, best_ski_day: best?.expected ?? null, reported_24h: facts?.new_snow_24h ?? null }[options.rankBy];
     const notRanked =
-      value === null
-        ? options.rankBy !== "reported_24h" && days.some((day) => day.expected !== null && day.date === null)
-          ? "Its forecast days have no usable date, so they can't be lined up with the others."
-          : "No number to rank."
+      options.rankBy !== "reported_24h" && days.some((day) => day.expected !== null && day.date === null)
+        ? "It has forecast snow with no usable date, which can't be lined up with the others."
+        : value === null
+          ? "No number to rank."
         : options.rankBy === "reported_24h"
           ? (facts?.report_age_hours ?? Infinity) <= MAX_REPORT_AGE_HOURS
             ? null
@@ -379,6 +379,13 @@ export function shapeComparison(entries: CompareEntry[], failed: { location: str
 
 type DateRange = Pick<CompareOptions, "from" | "to">;
 
+/** Every date from first to last, both included. */
+function calendar(first?: string, last?: string): string[] {
+  const dates: string[] = [];
+  if (first && last) for (let time = Date.parse(first); time <= Date.parse(last); time += 24 * HOUR) dates.push(new Date(time).toISOString().slice(0, 10));
+  return dates;
+}
+
 const noAmounts = (dates: string[]) => `No forecast has a snow amount for: ${dates.join(", ")}.`;
 const notCounted = (dates: string[]) => `Not counted, because not every forecast covers them: ${dates.join(", ")}.`;
 
@@ -397,12 +404,14 @@ function sharedDates(resorts: { date: string | null; expected: number | null }[]
   const known = new Set(dated.flat().flatMap((day) => (day.expected === null ? [] : [day.date!])));
   const dates = shared.filter((date) => inRange(date, range) && known.has(date));
   const left = [...known].filter((date) => inRange(date, range) && !dates.includes(date)).sort();
-  const blank = shared.filter((date) => inRange(date, range) && !known.has(date));
+  // Checked against the calendar, because a day can be missing from every forecast.
+  const listed = lists.flatMap((list) => [...list]).sort();
+  const blank = calendar(listed[0], listed.at(-1)).filter((date) => inRange(date, range) && !known.has(date));
   const notes = [...(left.length ? [notCounted(left)] : []), ...(blank.length ? [noAmounts(blank)] : [])];
 
   if (range.from || range.to) {
     const covers = shared.length ? `These forecasts share ${shared[0]} to ${shared.at(-1)}.` : "These forecasts share no dates.";
-    if (blank.length > 0 && dates.length === 0) throw new OpenSnowError("invalid_input", `OpenSnow lists these dates but gives no snow amounts for them: ${blank.join(", ")}.`);
+    if (blank.length > 0 && dates.length === 0) throw new OpenSnowError("invalid_input", `OpenSnow gives no snow amounts for these dates: ${blank.join(", ")}.`);
     if (dates.length === 0) throw new OpenSnowError("invalid_input", `No forecast for the dates you asked for. ${covers} OpenSnow forecasts about 5 days ahead.`);
     if ((range.from && range.from < shared[0]!) || (range.to && range.to > shared.at(-1)!)) notes.push(`Some of the dates you asked for are not covered. ${covers}`);
   }
