@@ -228,6 +228,8 @@ describe("opensnow_compare_resorts", () => {
     ["when all stop at the same day", days(9, 1, null), days(2, 2, null), [[1, "Spike"], [2, "Steady"]], [11, 12], "No forecast has a snow amount for: 2026-01-13."],
     ["when no forecast lists a day at all", { forecast_snow_daily: [snowTotal("D1", 9), null, snowTotal("D3", 1, null, null, 2)] }, { forecast_snow_daily: [snowTotal("D1", 2), null, snowTotal("D3", 2, null, null, 2)] }, [[1, "Spike"], [2, "Steady"]], [11, 13], "No forecast has a snow amount for: 2026-01-12."],
     ["not when some of the snow has no date", { forecast_snow_daily: [snowTotal("D1", 1), { ...snowTotal("D2", 20), display_at: null }] }, days(2), [[1, "Steady"], [null, "Spike"]], [11], undefined],
+    ["not when one date is listed twice and another is missing", { forecast_snow_daily: [snowTotal("D1", 5), snowTotal("D1", 5), snowTotal("D2", null, null, null, 1)] }, days(2, 2), [[1, "Steady"], [null, "Spike"]], [11, 12], undefined],
+    ["not when a date is listed twice", { forecast_snow_daily: [snowTotal("D1", 5), snowTotal("D1", 5)] }, days(2), [[1, "Steady"], [null, "Spike"]], [11], undefined],
     ["when all miss a day in the middle", days(9, null, 1), days(2, null, 2), [[1, "Spike"], [2, "Steady"]], [11, 13], "No forecast has a snow amount for: 2026-01-12."],
   ])("ranks equally partial forecasts: %s", async (_, spike, steady, expected, dates, leftOut) => {
     const { call } = await connect({ "/forecast/snow-detail/spike": forecast("spike", "Spike", spike), "/forecast/snow-detail/steady": forecast("steady", "Steady", steady) });
@@ -436,7 +438,8 @@ describe("opensnow_morning_report", () => {
   it.each([
     ["missing days", days(2, null, null, null, null)],
     ["a short forecast", days(2, 0, 0, 0)],
-    ["five days that skip one", days(2, 0, null, 0, 0, 0)],
+    ["a first day with no amount", days(null, 0, 0, 0, 0, 0)],
+    ["five days that skip one", { forecast_snow_daily: days(2, 0, 9, 0, 0, 0).forecast_snow_daily.map((day, i) => (i === 2 ? null : day)) }],
     ["a day with no date", { forecast_snow_daily: [...days(2, 0, 0, 0).forecast_snow_daily, { ...snowTotal("D5", 0), display_at: null }] }],
   ])("does not call a place quiet with %s", async (_, partial) => {
     const { data } = await morning({}, { ...routes, "/forecast/snow-detail/dry": forecast("dry", "Dry", partial) });

@@ -339,8 +339,8 @@ export function shapeComparison(entries: CompareEntry[], failed: { location: str
           ? (facts?.report_age_hours ?? Infinity) <= MAX_REPORT_AGE_HOURS
             ? null
             : "The report is too old, or has no date, so its 24-hour snow is not from the last 24 hours."
-          : compared.length < dates.length
-            ? "The forecast is missing for some of the dates, so the real amount may be higher."
+          : new Set(compared.map((day) => day.date)).size < dates.length || compared.length > dates.length
+            ? "The forecast is missing for some of the dates or lists one twice, so the total can't be trusted."
             : null;
     return {
       value,
@@ -470,6 +470,7 @@ export function shapeMorningReport(
       name: forecast.name ?? null,
       link_url: forecast.attribution?.link_url ?? null,
       total: skiDayTotal(forecast),
+      listed: days.length,
       known: [...new Set(days.flatMap((day) => (day.date !== null && day.expected !== null ? [day.date] : [])))].sort(),
       ski_days: days.filter((day) => day.expected !== 0).map(({ ends_at_utc: _, ...day }) => day),
     };
@@ -478,7 +479,7 @@ export function shapeMorningReport(
   const isStorm = ({ total }: (typeof outlook)[number]) => total.expected !== null && total.expected >= stormAmount;
   const short = (places: typeof outlook) => places.map(({ name, total }) => ({ name, total }));
   // Missing days could hold a storm, so a low total only counts as low when the forecast is complete.
-  const complete = ({ known }: (typeof outlook)[number]) => known.length >= FORECAST_DAYS && known.length === calendar(known[0], known.at(-1)).length;
+  const complete = ({ known, listed }: (typeof outlook)[number]) => known.length >= FORECAST_DAYS && known.length === listed && known.length === calendar(known[0], known.at(-1)).length;
   const rest = outlook.filter((place) => !isStorm(place)).sort(bySnow);
   const failed = [...favorites.failed, ...watched.failed];
   const first = favorites.found[0] ?? watched.found[0];
@@ -489,7 +490,7 @@ export function shapeMorningReport(
     storms: {
       at_least: stormAmount,
       over: "the whole forecast, about 5 days",
-      places: outlook.filter(isStorm).sort(bySnow).map(({ known: _, ...place }) => place),
+      places: outlook.filter(isStorm).sort(bySnow).map(({ known: _, listed: __, ...place }) => place),
       below_that: short(rest.filter(complete)),
       unknown_days_missing: short(rest.filter((place) => !complete(place))),
     },
