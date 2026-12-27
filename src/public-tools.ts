@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { OpenSnowError } from "./errors.js";
-import type { PublicClient } from "./public-client.js";
+import { shapePartsOfDay } from "./hourly.js";
+import { FREEZING_LEVEL, type PublicClient } from "./public-client.js";
 import { type AlertAnswer, HISTORY_DAYS, type PublicEntry, type PublicFailure, HEIGHT_CREDIT, PUBLIC_CREDIT, shapePublicForecast, shapePublicMorning, skiDateNow } from "./public-shape.js";
 import { findSkiAreas, type Place, resolvePlace } from "./ski-areas.js";
 import { CONCURRENCY, forEachLimit, MAX_PLACES, reportFailure, type Tool, type ToolContext, tool, unitsArg } from "./tools.js";
@@ -56,13 +57,19 @@ export const PUBLIC_TOOLS: Tool[] = [
     name: "snow_forecast",
     title: "Snow forecast and history (free sources)",
     description:
-      "Use this for one ski area or point in detail: snow, rain, wind and temperature for each of the next 7 ski days, snow for each of the last 14, measured snow depth where a US station is close, and US weather alerts. Needs no key and works worldwide. To compare or rank several resorts use snow_morning_report.",
-    inputSchema: { location: placeArg, units: unitsArg },
-    run: async ({ location, units }, context) => {
+      "Use this for one ski area or point in detail: snow, rain, wind and temperature for each of the next 7 ski days, snow for each of the last 14, measured snow depth where a US station is close, and US weather alerts. Needs no key and works worldwide. Set by_part_of_day when the question is about timing, rain or snow, how heavy the snow will be, or whether morning or afternoon is better. To compare or rank several resorts use snow_morning_report.",
+    inputSchema: {
+      location: placeArg,
+      units: unitsArg,
+      by_part_of_day: z.boolean().default(false).describe("Also return the next 48 hours or so in 6-hour blocks: snow, rain, gusts, temperature and freezing level."),
+    },
+    run: async ({ location, units, by_part_of_day }, context) => {
       const client = publicClient(context);
       const place = resolvePlace(location);
-      const [[forecast], alerts, depths] = await Promise.all([client.forecast([place]), client.alerts(place).catch(reportFailure), snowDepths(client, [place], context.now())]);
-      return shapePublicForecast({ place, forecast: forecast! }, alerts, depths, units, context.now());
+      const [[forecast], alerts, depths] = await Promise.all([client.forecast([place], by_part_of_day ? FREEZING_LEVEL : {}), client.alerts(place).catch(reportFailure), snowDepths(client, [place], context.now())]);
+      const entry = { place, forecast: forecast! };
+      const now = context.now();
+      return { ...shapePublicForecast(entry, alerts, depths, units, now), ...(by_part_of_day && { parts_of_day: shapePartsOfDay(entry, units, now) }) };
     },
   }),
   tool({

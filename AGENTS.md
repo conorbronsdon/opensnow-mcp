@@ -9,6 +9,7 @@ Unofficial, read-only MCP server for ski snow forecasts. TypeScript, stdio only.
 - `src/client.ts`: OpenSnow HTTP, retries, error mapping. The only file that is given the key.
 - `src/public-client.ts`: HTTP for the free sources. The only other file that touches the network.
 - `src/public-shape.ts`, `src/public-tools.ts`: results and tools for the free sources.
+- `src/hourly.ts`: the 6-hour blocks in `snow_forecast`.
 - `src/ski-areas.ts`: finds a resort by name in `data/ski-areas.json`, which `scripts/build-ski-areas.mjs` generates. Don't edit the list by hand.
 - `src/schemas.ts`: the documented response fields this server uses.
 - `src/shape.ts`: API response to tool result.

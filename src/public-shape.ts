@@ -70,16 +70,16 @@ function byDay({ time, offset, values }: HourlyForecast): Map<string, Day> {
   return days;
 }
 
-const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
-function median(values: number[]): number {
+export const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+export function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   const middle = sorted.length >> 1;
   return sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
 }
-const round = (value: number) => Math.round(value * 10) / 10;
+export const round = (value: number) => Math.round(value * 10) / 10;
 
 const snow = (cm: number, units: Units) => round(units === "metric" ? cm : cm / 2.54);
-const height = (metres: number, units: Units) => Math.round(units === "metric" ? metres : metres / 0.3048);
+export const height = (metres: number, units: Units) => Math.round(units === "metric" ? metres : metres / 0.3048);
 
 /** Each model's snow over the dates, in cm, for the models that have every one of them. */
 function totals(days: Map<string, Day>, dates: string[]): number[] {
@@ -89,7 +89,7 @@ function totals(days: Map<string, Day>, dates: string[]): number[] {
   });
 }
 
-function range(amounts: number[], units: Units) {
+export function range(amounts: number[], units: Units) {
   if (amounts.length === 0) return { expected: null, low: null, high: null, models: 0 };
   return { expected: snow(median(amounts), units), low: snow(Math.min(...amounts), units), high: snow(Math.max(...amounts), units), models: amounts.length };
 }

@@ -88,9 +88,10 @@ export class PublicClient {
     this.#userAgent = `opensnow-mcp/${options.version}`;
   }
 
-  /** About two weeks back and a week ahead, in the order of `places`. One request. */
-  async forecast(places: Place[]): Promise<HourlyForecast[]> {
-    const fields = Object.keys(UNITS);
+  /** About two weeks back and a week ahead, in the order of `places`. One request. `extra` fields count against the quota too. */
+  async forecast(places: Place[], extra: Record<string, string> = {}): Promise<HourlyForecast[]> {
+    const units = { ...UNITS, ...extra };
+    const fields = Object.keys(units);
     const url = new URL("https://api.open-meteo.com/v1/forecast");
     const query = {
       latitude: places.map((place) => place.latitude).join(","),
@@ -107,7 +108,7 @@ export class PublicClient {
     // A single place comes back on its own instead of in a list.
     const body = await this.#get("Open-Meteo", url, z.union([z.array(Forecast), Forecast.transform((one) => [one])]));
     if (body.length !== places.length) throw unexpected("Open-Meteo", "number of places");
-    const forecasts = body.map((data) => byModel(data));
+    const forecasts = body.map((data) => byModel(data, units));
     // One place with no data shows as unknown. None with any means something is wrong.
     if (forecasts.every(({ values }) => Object.keys(values).length === 0)) throw unexpected("Open-Meteo", "answer with no snowfall");
     return forecasts;
@@ -172,16 +173,20 @@ const unexpected = (source: string, what: string) =>
 
 /** The hourly fields asked for, and the unit each must come back in. */
 const UNITS: Record<string, string> = { snowfall: "cm", rain: "mm", temperature_2m: "°C", wind_gusts_10m: "km/h" };
+/** Metres above sea level. Only GFS and ICON have it. */
+export const FREEZING_LEVEL = { freezing_level_height: "m" };
 
 /** Checks everything the arithmetic later depends on: units, lengths, and hours with no gaps. */
-function byModel({ hourly: { time, ...hourly }, hourly_units, utc_offset_seconds }: ForecastData): HourlyForecast {
+function byModel({ hourly: { time, ...hourly }, hourly_units, utc_offset_seconds }: ForecastData, units: Record<string, string>): HourlyForecast {
   if (time.some((at, index) => index > 0 && at - time[index - 1]! !== HOUR_S)) throw unexpected("Open-Meteo", "gap in time");
   const values: HourlyForecast["values"] = {};
   for (const model of MODEL_IDS) {
-    const found = Object.entries(UNITS).map(([field, unit]) => {
+    const found = Object.entries(units).map(([field, unit]) => {
       const name = `${field}_${model}`;
       const list = hourly[name] as (number | null)[] | undefined;
-      if (list && (list.length !== time.length || hourly_units[name] !== unit)) throw unexpected("Open-Meteo", "length or unit");
+      // A model without the field sends only nulls, with the unit "undefined".
+      const wrongUnit = hourly_units[name] !== unit && list?.some((value) => value !== null);
+      if (list && (list.length !== time.length || wrongUnit)) throw unexpected("Open-Meteo", "length or unit");
       return [field, list ?? time.map(() => null)] as const;
     });
     if (found.some(([field, list]) => field === "snowfall" && list.some((value) => value !== null))) values[model] = Object.fromEntries(found);
