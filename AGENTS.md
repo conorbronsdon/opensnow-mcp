@@ -9,6 +9,9 @@ Unofficial, read-only MCP server for ski snow forecasts. TypeScript, stdio only.
 - `src/client.ts`: OpenSnow HTTP, retries, error mapping. The only file that is given the key.
 - `src/public-client.ts`: HTTP for the free sources. The only other file that touches the network.
 - `src/public-shape.ts`, `src/public-tools.ts`: results and tools for the free sources.
+- `src/hourly.ts`: the 6-hour blocks in `snow_forecast`.
+- `src/discussion.ts`: splits a National Weather Service forecast discussion into sections and shapes the result.
+- `src/change.ts`: how much the forecast moved since about a day ago.
 - `src/ski-areas.ts`: finds a resort by name in `data/ski-areas.json`, which `scripts/build-ski-areas.mjs` generates. Don't edit the list by hand.
 - `src/schemas.ts`: the documented response fields this server uses.
 - `src/shape.ts`: API response to tool result.
@@ -25,8 +28,11 @@ Unofficial, read-only MCP server for ski snow forecasts. TypeScript, stdio only.
 | The OpenSnow key is never sent to another host | `public.test.ts` "sends the OpenSnow key to none of the free sources" |
 | Every result carries `credit` for its real source | `tools.test.ts` "credits OpenSnow in every result", `public.test.ts` "credits the real source" |
 | A weather model missing any hour is left out of that total | `public.test.ts` "drops a model from any total" |
+| A forecast change compares each model with its own earlier run over the same hours. Never use `previous_day1` as yesterday's forecast: beyond 1 to 2 days ahead it equals the latest one | `change.test.ts` "compares each model with itself", "asks for one named run" |
+| A place that can't be compared is `unknown`, never "no change" | `change.test.ts` "never reads a missing hour as no change" |
 | A place whose alerts weren't checked never looks alert-free | `public.test.ts` "never lets an unchecked place look alert-free" |
 | A name that fits two ski areas is an error, not a guess | `public.test.ts` "asks instead of guessing between two" |
+| Only a point the weather service doesn't cover is reported as outside the US; other failures say what failed | `discussion.test.ts` "never mistakes a failure" |
 | Every tool is read-only and sets all four hints | `tools.test.ts` "lists exactly these tools" |
 | `null` stays `null`; it is never turned into 0 | `tools.test.ts` "keeps missing numbers as null", "keeps zero and null apart" |
 | Demo data is marked as made up in every result, and never credited to OpenSnow | `demo.test.ts` "marks every result as made up" |

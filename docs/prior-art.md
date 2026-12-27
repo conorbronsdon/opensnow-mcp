@@ -28,7 +28,7 @@ These links are MCP endpoints. Add them to an MCP client instead of opening them
 
 | Idea | Seen in | Here |
 |---|---|---|
-| Few tools, so the model picks the right one | Snow Stake, status.live | 3 tools without a key, 7 more with one |
+| Few tools, so the model picks the right one | Snow Stake, status.live | 4 tools without a key, 7 more with one |
 | Descriptions that say when to use the tool | Snow Stake, Powder to the People | Every tool |
 | Ranges, not one confident number | Snow Stake | `low` and `high` beside every expected amount, from four weather models when there is no key |
 | Say how old the data is | status.live | `report_age_hours` |

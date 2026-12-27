@@ -28,6 +28,8 @@ export const PUBLIC_CREDIT = {
   note: "Free public data. Not from OpenSnow, so do not credit it to OpenSnow.",
 };
 
+export const WEBSITE_NOTE = "website is the resort's own site as listed in OpenStreetMap, and can be out of date. Lift, terrain and open status are not in this data. If asked, check that site if you can browse, and say when you read it. If website is null, search for the resort's official site instead. Never guess the status or the address.";
+
 export interface PublicEntry {
   place: Place;
   forecast: HourlyForecast;
@@ -36,10 +38,10 @@ export type PublicFailure = { location: string; error: string };
 export type AlertAnswer = AlertFacts[] | null | { error: string };
 
 const addDays = (date: string, days: number) => new Date(Date.parse(date) + days * DAY_S * 1_000).toISOString().slice(0, 10);
-const span = (first: string, days: number) => Array.from({ length: days }, (_, index) => addDays(first, index));
+export const span = (first: string, days: number) => Array.from({ length: days }, (_, index) => addDays(first, index));
 
 /** The ski date that a moment belongs to, YYYY-MM-DD at the place. */
-const skiDate = (unix: number, offset: number) => new Date((unix + offset + SKI_DAY_STARTS_BEFORE_MIDNIGHT_S) * 1_000).toISOString().slice(0, 10);
+export const skiDate = (unix: number, offset: number) => new Date((unix + offset + SKI_DAY_STARTS_BEFORE_MIDNIGHT_S) * 1_000).toISOString().slice(0, 10);
 export const skiDateNow = (now: Date, offset: number) => skiDate(now.getTime() / 1_000, offset);
 const calendarDate = (now: Date, offset: number) => new Date(now.getTime() + offset * 1_000).toISOString().slice(0, 10);
 
@@ -70,16 +72,16 @@ function byDay({ time, offset, values }: HourlyForecast): Map<string, Day> {
   return days;
 }
 
-const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
-function median(values: number[]): number {
+export const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+export function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   const middle = sorted.length >> 1;
   return sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
 }
-const round = (value: number) => Math.round(value * 10) / 10;
+export const round = (value: number) => Math.round(value * 10) / 10;
 
-const snow = (cm: number, units: Units) => round(units === "metric" ? cm : cm / 2.54);
-const height = (metres: number, units: Units) => Math.round(units === "metric" ? metres : metres / 0.3048);
+export const snow = (cm: number, units: Units) => round(units === "metric" ? cm : cm / 2.54);
+export const height = (metres: number, units: Units) => Math.round(units === "metric" ? metres : metres / 0.3048);
 
 /** Each model's snow over the dates, in cm, for the models that have every one of them. */
 function totals(days: Map<string, Day>, dates: string[]): number[] {
@@ -89,7 +91,7 @@ function totals(days: Map<string, Day>, dates: string[]): number[] {
   });
 }
 
-function range(amounts: number[], units: Units) {
+export function range(amounts: number[], units: Units) {
   if (amounts.length === 0) return { expected: null, low: null, high: null, models: 0 };
   return { expected: snow(median(amounts), units), low: snow(Math.min(...amounts), units), high: snow(Math.max(...amounts), units), models: amounts.length };
 }
@@ -191,6 +193,7 @@ export function shapePublicMorning(
     const total = range(totals(days, dates), units);
     return {
       ...describe(place, units),
+      website: place.website,
       total,
       ski_days: dates.map((date) => dayRow(days, date, units)),
       recent_snow: history(days, today, units),
@@ -220,6 +223,7 @@ export function shapePublicMorning(
     units: unitLabels(units),
     how_to_read: `${RANGE_NOTE} ${HISTORY_NOTE}`,
     models: modelNames([...(favorites ?? []), ...watched]),
+    ...(near.length > 0 && { website_note: WEBSITE_NOTE }),
     ...(favorites && { favorites: near.length
       ? { dates_compared: dates, resorts: rows.map((row) => ({ rank: row.total.expected === null ? null : 1 + ranked.filter((other) => other > row.total.expected!).length, ...row })) }
       : { error: "No forecast for any favorite. See failed." } }),
@@ -249,6 +253,8 @@ export function shapePublicForecast({ place, forecast }: PublicEntry, alerts: Al
     ...describe(place, units),
     latitude: place.latitude,
     longitude: place.longitude,
+    website: place.website,
+    website_note: WEBSITE_NOTE,
     next_7_ski_days: range(totals(days, week), units),
     ski_days: week.map((date) => dayRow(days, date, units)),
     recent_snow: { ...history(days, today, units), by_ski_day: span(addDays(today, -HISTORY_DAYS), HISTORY_DAYS).map((date) => ({ date, ...range(totals(days, [date]), units) })) },

@@ -26,9 +26,11 @@ export interface Place {
   forecast_m: number;
   /** Null outside the US and wherever no station is close. */
   station: Station | null;
+  /** The resort's own site, as listed in OpenStreetMap. Null when none is listed, and for coordinates. */
+  website: string | null;
 }
 
-type Row = [name: string, others: string[], state: string, code: string, latitude: number, longitude: number, base: number, top: number, station: [string, string, number, number] | null];
+type Row = [name: string, others: string[], state: string, code: string, latitude: number, longitude: number, base: number, top: number, station: [string, string, number, number] | null, website: string | null];
 
 interface Entry extends Place {
   /** Each known name, simplified. */
@@ -42,7 +44,7 @@ let entries: Entry[] | undefined;
 function load(): Entry[] {
   const country = new Intl.DisplayNames(["en"], { type: "region" });
   const rows = JSON.parse(readFileSync(new URL("../data/ski-areas.json", import.meta.url), "utf8")) as Row[];
-  return rows.map(([name, others, state, code, latitude, longitude, base, top, station]) => {
+  return rows.map(([name, others, state, code, latitude, longitude, base, top, station, website]) => {
     const [countryCode = "", stateCode = ""] = code.split("-");
     const countryName = countryCode ? (country.of(countryCode) ?? countryCode) : "";
     return {
@@ -54,6 +56,7 @@ function load(): Entry[] {
       top_m: top,
       forecast_m: Math.round((base + top) / 2),
       station: station && { id: station[0], name: station[1], elevation_m: station[2], distance_km: station[3] },
+      website,
       names: [name, ...others].map(simplify),
       where: new Set(simplify(`${state} ${countryName} ${countryCode} ${stateCode}`).split(" ")),
     };
@@ -122,7 +125,7 @@ export function resolvePlace(input: string): Place {
     const [, name, latitude, longitude, height, unit] = point;
     const forecast_m = Math.round(Number(height) * (unit!.toLowerCase() === "ft" ? 0.3048 : 1));
     if (Math.abs(Number(latitude)) > 90 || Math.abs(Number(longitude)) > 180 || forecast_m > 9_000) throw new OpenSnowError("invalid_input", `"${text}" is not a point on Earth. Use latitude, longitude, height.`);
-    return { name: name ?? `${latitude}, ${longitude}`, region: null, latitude: Number(latitude), longitude: Number(longitude), base_m: null, top_m: null, forecast_m, station: null };
+    return { name: name ?? `${latitude}, ${longitude}`, region: null, latitude: Number(latitude), longitude: Number(longitude), base_m: null, top_m: null, forecast_m, station: null, website: null };
   }
   // The same saved list works with and without an OpenSnow key, so accept its page links.
   const name = /opensnow\.com\/location\/([^/?#]+)/i.exec(text)?.[1] ?? text;
