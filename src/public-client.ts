@@ -17,6 +17,14 @@ export const MODELS = {
 export type Model = keyof typeof MODELS;
 export const MODEL_IDS = Object.keys(MODELS) as Model[];
 
+/**
+ * The models whose older runs reach a week past today. ICON's stop at 180 hours,
+ * which is almost always too short.
+ */
+export const RUN_MODELS = ["gfs_seamless", "ecmwf_ifs025", "gem_seamless"] as const satisfies readonly Model[];
+/** Enough for a run up to 42 hours old to cover the next 7 days. */
+const RUN_DAYS = 9;
+
 /** One day more than is shown, because the first ski day in the data starts partway through. */
 const PAST_DAYS = 15;
 const FORECAST_DAYS = 8;
@@ -36,6 +44,12 @@ export interface HourlyForecast {
   time: number[];
   offset: number;
   values: Partial<Record<Model, Record<string, (number | null)[]>>>;
+}
+
+/** Snowfall in cm from one past model run, at the same hours as `time` in HourlyForecast. */
+export interface EarlierForecast {
+  time: number[];
+  snowfall: Partial<Record<Model, (number | null)[]>>;
 }
 
 const Alerts = z.object({
@@ -126,6 +140,36 @@ export class PublicClient {
     return forecasts;
   }
 
+  /** What each model's run that started at `run` said for one place. */
+  async earlierForecast(place: Place, run: Date, timeoutMs = this.#timeoutMs): Promise<EarlierForecast> {
+    const url = new URL("https://single-runs-api.open-meteo.com/v1/forecast");
+    const query = {
+      latitude: String(place.latitude),
+      longitude: String(place.longitude),
+      elevation: String(place.forecast_m),
+      hourly: "snowfall",
+      models: RUN_MODELS.join(","),
+      run: run.toISOString().slice(0, 16),
+      forecast_days: String(RUN_DAYS),
+      timezone: "GMT",
+      timeformat: "unixtime",
+    };
+    for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
+    const { hourly, hourly_units } = await this.#get("Open-Meteo", url, Forecast, timeoutMs);
+    const { time } = hourly;
+    // Another start means another run, and the comparison would be wrong.
+    if (time[0] !== run.getTime() / 1_000) throw unexpected("Open-Meteo", "model run");
+    if (time.some((at, index) => index > 0 && at - time[index - 1]! !== HOUR_S)) throw unexpected("Open-Meteo", "gap in time");
+    const snowfall: EarlierForecast["snowfall"] = {};
+    for (const model of RUN_MODELS) {
+      const list = hourly[`snowfall_${model}`] as (number | null)[] | undefined;
+      if (!list) continue;
+      if (list.length !== time.length || hourly_units[`snowfall_${model}`] !== UNITS.snowfall) throw unexpected("Open-Meteo", "length or unit");
+      snowfall[model] = list;
+    }
+    return { time, snowfall };
+  }
+
   /** Active alerts at a point. Null where the service does not cover it. */
   async alerts(place: Place): Promise<AlertFacts[] | null> {
     const url = new URL("https://api.weather.gov/alerts/active");
@@ -171,15 +215,15 @@ export class PublicClient {
     return { office, issued: issuanceTime, text: productText };
   }
 
-  async #get<T extends z.ZodType>(source: string, url: URL, schema: T): Promise<z.output<T>> {
+  async #get<T extends z.ZodType>(source: string, url: URL, schema: T, timeoutMs = this.#timeoutMs): Promise<z.output<T>> {
     let response: Response;
     let text: string;
     try {
-      response = await this.#fetch(url, { headers: { accept: "application/json", "user-agent": this.#userAgent }, redirect: "error", signal: AbortSignal.timeout(this.#timeoutMs) });
+      response = await this.#fetch(url, { headers: { accept: "application/json", "user-agent": this.#userAgent }, redirect: "error", signal: AbortSignal.timeout(timeoutMs) });
       text = await response.text();
     } catch (error) {
       throw error instanceof Error && error.name === "TimeoutError"
-        ? new OpenSnowError("timeout", `${source} did not answer within ${this.#timeoutMs / 1000} seconds.`)
+        ? new OpenSnowError("timeout", `${source} did not answer within ${timeoutMs / 1000} seconds.`)
         : new OpenSnowError("network", `Could not reach ${url.host}.`);
     }
     if (response.status === 429) throw new OpenSnowError("rate_limited", `${source} is limiting requests from this network (429). Try again in an hour, or tomorrow if that fails too.`);

@@ -125,7 +125,7 @@ describe("the server without a key", () => {
   it("sends the OpenSnow key to none of the free sources", async () => {
     const { call, requests } = await connect({}, { publicOnly: false }, "secret-key-123");
     await call("snow_morning_report", { favorites: ["Stevens Pass"] });
-    expect(new Set(requests.map(({ url }) => url.host))).toEqual(new Set(["api.open-meteo.com", "api.weather.gov", "wcc.sc.egov.usda.gov"]));
+    expect(new Set(requests.map(({ url }) => url.host))).toEqual(new Set(["api.open-meteo.com", "single-runs-api.open-meteo.com", "api.weather.gov", "wcc.sc.egov.usda.gov"]));
     for (const { url, headers } of requests) {
       expect(url.href + JSON.stringify([...headers])).not.toContain("secret-key-123");
       expect(headers.get("user-agent")).toBe("opensnow-mcp/9.9.9");

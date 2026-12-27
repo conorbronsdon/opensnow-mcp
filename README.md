@@ -67,7 +67,7 @@ These need no key and cover ski areas worldwide:
 
 | Tool | What it answers |
 |---|---|
-| `snow_morning_report` | Your saved resorts in one call: best snow over the next few days, the last 3, 7 and 14 days, storms in the next week, US weather alerts |
+| `snow_morning_report` | Your saved resorts in one call: best snow over the next few days, the last 3, 7 and 14 days, storms in the next week, big forecast changes since about yesterday, US weather alerts |
 | `snow_forecast` | One place in detail: snow, rain, wind and temperature for 7 days, and snow for each of the last 14. On request, the next 48 hours in 6-hour blocks, with the freezing level |
 | `snow_forecaster_discussion` | Why: what US National Weather Service forecasters wrote about the region around one resort. US only |
 | `find_ski_area` | Which ski area a name means, from a built-in list |
@@ -90,6 +90,7 @@ This is not OpenSnow's forecast, and it has no lift, terrain or resort snow repo
 
 - **Every amount has a range.** `expected` is the middle of the weather models, and `low` and `high` are the lowest and highest. A wide range means they disagree. `models` says how many covered the whole period, usually three or four.
 - **Storms are `likely` or `possible`.** Likely means the middle of the models reaches 12 inches (30 cm) in 7 days. Possible means at least one model does.
+- **Forecast changes compare the same dates.** `forecast_change` sets the next 7 ski days against a model run that is 30 to 42 hours old, each model against itself. It lists a change of 6 inches (15 cm) or more as big, up or down, unless the models moved in opposite directions. It uses GFS, ECMWF and GEM, because older ICON runs stop too early. A place it can't compare is `unknown`. The older runs load slowly, so the report can take up to 30 seconds, and with many resorts some may be `unknown`.
 - **Forecasts are for halfway up the lifts.** Every result says the height it used. For another height, give a point instead of a name: `Upper Bowl = 47.745 -121.089 1700m`.
 - **The freezing level is not the snow line.** Snow usually falls to somewhat below it. Only GFS and ICON give it, so it is less certain than the snow amounts. It comes with the 6-hour blocks, for questions like "rain or snow?" and "morning or afternoon?".
 - **There is no snow density.** Open-Meteo works out snowfall from water at one fixed ratio, so judge heavy or light snow by the temperature.

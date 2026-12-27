@@ -36,10 +36,10 @@ export type PublicFailure = { location: string; error: string };
 export type AlertAnswer = AlertFacts[] | null | { error: string };
 
 const addDays = (date: string, days: number) => new Date(Date.parse(date) + days * DAY_S * 1_000).toISOString().slice(0, 10);
-const span = (first: string, days: number) => Array.from({ length: days }, (_, index) => addDays(first, index));
+export const span = (first: string, days: number) => Array.from({ length: days }, (_, index) => addDays(first, index));
 
 /** The ski date that a moment belongs to, YYYY-MM-DD at the place. */
-const skiDate = (unix: number, offset: number) => new Date((unix + offset + SKI_DAY_STARTS_BEFORE_MIDNIGHT_S) * 1_000).toISOString().slice(0, 10);
+export const skiDate = (unix: number, offset: number) => new Date((unix + offset + SKI_DAY_STARTS_BEFORE_MIDNIGHT_S) * 1_000).toISOString().slice(0, 10);
 export const skiDateNow = (now: Date, offset: number) => skiDate(now.getTime() / 1_000, offset);
 const calendarDate = (now: Date, offset: number) => new Date(now.getTime() + offset * 1_000).toISOString().slice(0, 10);
 
@@ -78,7 +78,7 @@ export function median(values: number[]): number {
 }
 export const round = (value: number) => Math.round(value * 10) / 10;
 
-const snow = (cm: number, units: Units) => round(units === "metric" ? cm : cm / 2.54);
+export const snow = (cm: number, units: Units) => round(units === "metric" ? cm : cm / 2.54);
 export const height = (metres: number, units: Units) => Math.round(units === "metric" ? metres : metres / 0.3048);
 
 /** Each model's snow over the dates, in cm, for the models that have every one of them. */
