@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { OpenSnowError } from "./errors.js";
 import type { PublicClient } from "./public-client.js";
-import { type AlertAnswer, HISTORY_DAYS, type PublicEntry, type PublicFailure, PUBLIC_CREDIT, shapePublicForecast, shapePublicMorning, skiDateNow } from "./public-shape.js";
+import { type AlertAnswer, HISTORY_DAYS, type PublicEntry, type PublicFailure, HEIGHT_CREDIT, PUBLIC_CREDIT, shapePublicForecast, shapePublicMorning, skiDateNow } from "./public-shape.js";
 import { findSkiAreas, type Place, resolvePlace } from "./ski-areas.js";
 import { CONCURRENCY, forEachLimit, MAX_PLACES, reportFailure, type Tool, type ToolContext, tool, unitsArg } from "./tools.js";
 
@@ -74,9 +74,9 @@ export const PUBLIC_TOOLS: Tool[] = [
     run: async ({ name }) => {
       const found = findSkiAreas(name);
       return {
-        credit: { text: "© OpenStreetMap contributors", link_url: "https://www.openstreetmap.org/copyright", licence: "ODbL", note: PUBLIC_CREDIT.note },
+        credit: { text: "© OpenStreetMap contributors", link_url: "https://www.openstreetmap.org/copyright", licence: "ODbL", also: [HEIGHT_CREDIT], note: PUBLIC_CREDIT.note },
         matches: found.length,
-        ski_areas: found.slice(0, 20).map(({ name: found_name, region, latitude, longitude, base_m, top_m }) => ({ location: `${found_name}, ${region}`, name: found_name, region, latitude, longitude, lowest_lift_m: base_m, highest_lift_m: top_m })),
+        ski_areas: found.slice(0, 20).map((place) => ({ location: locationFor(place), name: place.name, region: place.region, latitude: place.latitude, longitude: place.longitude, lowest_lift_m: place.base_m, highest_lift_m: place.top_m })),
       };
     },
   }),
@@ -85,6 +85,12 @@ export const PUBLIC_TOOLS: Tool[] = [
 function publicClient({ publicData }: ToolContext): PublicClient {
   if (!publicData) throw new Error("public tools registered without a client");
   return publicData;
+}
+
+/** Text that resolvePlace turns back into this place: its name and region, or a point if another shares both. */
+function locationFor({ name, region, latitude, longitude, forecast_m }: Place): string {
+  const label = [name, region].filter(Boolean).join(", ");
+  return findSkiAreas(label).length === 1 ? label : `${name} = ${latitude} ${longitude} ${forecast_m}m`;
 }
 
 const samePlace = (a: Place, b: Place) => a.latitude === b.latitude && a.longitude === b.longitude && a.forecast_m === b.forecast_m;

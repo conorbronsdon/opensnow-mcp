@@ -18,11 +18,13 @@ const SKI_DAY_STARTS_BEFORE_MIDNIGHT_S = 6 * HOUR_S;
 export const HISTORY_DAYS = 14;
 export const OUTLOOK_DAYS = 7;
 
+export const HEIGHT_CREDIT = "Lift heights: Mapzen terrain tiles, https://github.com/tilezen/joerd/blob/master/docs/attribution.md";
+
 export const PUBLIC_CREDIT = {
   text: "Weather data by Open-Meteo.com",
   link_url: "https://open-meteo.com/",
   licence: "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/. Changes: several models combined, hours added up by ski day.",
-  also: ["Ski areas: © OpenStreetMap contributors, ODbL, https://www.openstreetmap.org/copyright", "US alerts: National Weather Service, https://www.weather.gov/", "Measured US snow depth: USDA NRCS SNOTEL, https://www.nrcs.usda.gov/"],
+  also: ["Ski areas: © OpenStreetMap contributors, ODbL, https://www.openstreetmap.org/copyright", HEIGHT_CREDIT, "US alerts: National Weather Service, https://www.weather.gov/", "Measured US snow depth: USDA NRCS SNOTEL, https://www.nrcs.usda.gov/"],
   note: "Free public data. Not from OpenSnow, so do not credit it to OpenSnow.",
 };
 
@@ -204,6 +206,7 @@ export function shapePublicMorning(
     return { place, amounts, total: range(amounts, units), snowiest: week.map((date) => dayRow(days, date, units)).filter((day) => (day.expected ?? 0) > 0).sort((a, b) => b.expected! - a.expected!).slice(0, 3).sort((a, b) => (a.date < b.date ? -1 : 1)) };
   });
   outlook.sort((a, b) => (b.total.expected ?? -1) - (a.total.expected ?? -1));
+  // Compares the rounded amounts, so a total shown as 12 always counts as reaching 12.
   const reaching = ({ amounts }: (typeof outlook)[number]) => amounts.filter((cm) => snow(cm, units) >= stormAmount).length;
   const storm = (entry: (typeof outlook)[number]) => ({ ...describe(entry.place, units), total: entry.total, models_reaching_amount: reaching(entry), snowiest_days: entry.snowiest });
   const short = (entries: typeof outlook) => entries.map(({ place, total }) => ({ name: place.name, total }));

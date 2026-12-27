@@ -371,9 +371,13 @@ describe("finding a ski area", () => {
   });
 
   it("gives a location that picks out each match", async () => {
-    const { data } = await (await connect()).call("find_ski_area", { name: "Crystal Mountain" });
-    expect(data.matches).toBeGreaterThan(1);
-    for (const { location, latitude } of data.ski_areas) expect(resolvePlace(location).latitude).toBe(latitude);
+    const { call } = await connect();
+    // Two hills called Nollen are both in Switzerland, so only a point tells them apart.
+    for (const name of ["Crystal Mountain", "Nollen"]) {
+      const { data } = await call("find_ski_area", { name });
+      expect(data.matches).toBeGreaterThan(1);
+      for (const { location, latitude } of data.ski_areas) expect(resolvePlace(location).latitude).toBe(latitude);
+    }
   });
 
   it("does not match on words like mountain or resort alone", () => {

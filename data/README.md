@@ -9,7 +9,7 @@ Each row is `[name, other names, state or province, region code, latitude, longi
 - Heights come from the Mapzen terrain tiles, through [OpenTopoData](https://www.opentopodata.org/datasets/mapzen/). See the credits below.
 - Stations are the USDA's SNOTEL sites within 15 km, no more than 300 m above or below the lifts.
 
-A resort is missing or wrong? Fix it in OpenStreetMap, then run `node scripts/build-ski-areas.mjs`. It takes about 20 minutes, because the height service allows one request a second.
+A resort is missing or wrong? Fix it in OpenStreetMap, then run `node scripts/build-ski-areas.mjs`. It takes about 20 minutes, mostly fetching heights.
 
 ## Height data credits
 
