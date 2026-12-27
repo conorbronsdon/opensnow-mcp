@@ -131,9 +131,10 @@ jobs:
       # registry-only catch-up without an npm version bump.
       - name: Check if version is already in the MCP registry
         id: registry
+        env:
+          LOCAL_VERSION: ${{ steps.version.outputs.local }}
         run: |
           SERVER_NAME="$(node -p "require('./package.json').mcpName")"
-          LOCAL_VERSION="${{ steps.version.outputs.local }}"
           if curl -fsSL "https://registry.modelcontextprotocol.io/v0.1/servers?search=$SERVER_NAME" -o registry.json; then
             # Ask whether THIS version is present: the registry lists every version, and the
             # first entry with a matching name is not necessarily the newest one.
@@ -193,4 +194,10 @@ jobs:
             echo "::error::Could not find the commit on main that set version $VERSION in package.json."
             exit 1
           fi
-          gh release create "v$VERSION" --target "$TARGET" --generate-notes
+          # The README's install command downloads this file by this exact name.
+          # Taken from npm, which serves this version by now, so the two are the same file.
+          npm pack "$(node -p "require('./package.json').name")@$VERSION" --pack-destination "$RUNNER_TEMP"
+          ASSET="$RUNNER_TEMP/opensnow-mcp-$VERSION.tgz"
+          mv "$RUNNER_TEMP/conorbronsdon-opensnow-mcp-$VERSION.tgz" "$ASSET"
+          tar tzf "$ASSET" package/dist/index.js
+          gh release create "v$VERSION" "$ASSET" --target "$TARGET" --generate-notes

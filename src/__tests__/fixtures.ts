@@ -37,8 +37,9 @@ export const period = (label: string, part: "day" | "night", over: object = {}) 
   ...over,
 });
 
-export const snowTotal = (label: string, expected: number | null, low: number | null = null, high: number | null = null) => ({
-  display_at: "2026-01-12T01:00:00Z",
+export const snowTotal = (label: string, expected: number | null, low: number | null = null, high: number | null = null, daysLater = 0) => ({
+  // 6 PM in Denver on Sunday, January 11, or that many days later.
+  display_at: `2026-01-${12 + daysLater}T01:00:00Z`,
   display_at_local_label: label,
   precip_snow: expected,
   precip_snow_min: low,
@@ -52,7 +53,7 @@ export const forecast = (slug: string, name: string, over: object = {}) => ({
   forecast_hourly: [period("9a", "day"), null],
   // The night starts 24 hours, and the day 12 hours, before their ski day ends.
   forecast_semi_daily: [period("Sat 10", "night", { display_at: "2026-01-11T01:00:00Z", precip_snow: 6 }), period("Sun 11", "day", { precip_snow: 3, wind_gust_speed: 45 })],
-  forecast_snow_daily: [snowTotal("Sun 11", 9, 6, 13), snowTotal("Mon 12", 0.5, 0, 1)],
+  forecast_snow_daily: [snowTotal("Sun 11", 9, 6, 13), snowTotal("Mon 12", 0.5, 0, 1, 1)],
   forecast_snow_summary: [snowTotal("Next 1-5 Days", 9.5, 6, 14)],
   attribution: attribution(slug),
   ...over,

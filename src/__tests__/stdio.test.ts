@@ -38,11 +38,37 @@ describe.each([
   });
 });
 
+async function ask(args: string[], env: Record<string, string>, tool: string) {
+  const transport = new StdioClientTransport({ command: process.execPath, args: ["--import", preload, entry, ...args], env, stderr: "pipe" });
+  const client = new Client({ name: "test", version: "0" });
+  await client.connect(transport);
+  try {
+    return JSON.stringify(await client.callTool({ name: tool, arguments: {} }));
+  } finally {
+    await client.close();
+  }
+}
+
+it("answers in demo mode with no key and no network", async () => {
+  const result = await ask(["--demo"], {}, "opensnow_morning_report");
+  expect(result).toContain("DEMO MODE");
+  expect(result).toContain("Sample Peak");
+});
+
+it("reads saved resorts from the environment", async () => {
+  const key = { OPENSNOW_API_KEY: "dummy-key-123" };
+  expect(await ask([], key, "opensnow_morning_report")).toContain("No favorite resorts");
+  expect(await ask([], { ...key, OPENSNOW_FAVORITES: "alta", OPENSNOW_WATCH: "vail" }, "opensnow_morning_report")).toMatch(/alta: Could not reach.*vail: Could not reach/);
+});
+
 it("handles its command-line flags", () => {
   const run = (...args: string[]) => spawnSync(process.execPath, ["--import", preload, entry, ...args], { encoding: "utf8", env: { ...process.env, OPENSNOW_API_KEY: "dummy-key-123" } });
   expect(run("--version").stdout.trim()).toBe(pkg.version);
   expect(run("--help").status).toBe(0);
   expect(run("--nope").status).toBe(2);
+  const noKey = spawnSync(process.execPath, ["--import", preload, entry, "--check"], { encoding: "utf8", env: { ...process.env, OPENSNOW_API_KEY: "" } });
+  expect(noKey.status).toBe(1);
+  expect(noKey.stderr).toContain("OPENSNOW_API_KEY is not set");
   const check = run("--check");
   expect(check.status).toBe(1);
   expect(check.stdout).toContain("FAILED");
@@ -54,6 +80,11 @@ it("keeps the registry metadata in step with the package", () => {
   expect(server.name).toBe(pkg.mcpName);
   expect(server.version).toBe(pkg.version);
   expect(server.packages[0]).toMatchObject({ identifier: pkg.name, version: pkg.version });
+  // The install commands name an exact release file.
+  for (const file of ["README.md", ".github/ISSUE_TEMPLATE/check_result.md"]) {
+    const links = readFileSync(new URL(file, root), "utf8").match(/releases\/download\/\S+?\.tgz/g);
+    expect(new Set(links), file).toEqual(new Set([`releases/download/v${pkg.version}/opensnow-mcp-${pkg.version}.tgz`]));
+  }
   // The registry rejects longer descriptions.
   expect(server.description.length).toBeLessThanOrEqual(100);
 });

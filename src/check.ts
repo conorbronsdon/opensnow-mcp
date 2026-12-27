@@ -46,7 +46,7 @@ export function checkAssumptions(data: SnowForecastData): { ok: boolean | null; 
   const totals = periodsAreTotals(data);
   const unknown = data.forecast_snow_daily.some((day) => (day.precip_snow ?? 0) >= 1)
     ? "this ski day has snow, but no night and day periods line up with it; please report this"
-    : "no ski day here has 1 inch or more; try a snowier place: npm run check -- <slug>";
+    : "no ski day here has 1 inch or more; try a snowier place: --check <slug>";
   return [
     {
       ok: chances.length ? chances.every((chance) => chance >= 0 && chance <= 1) : null,
