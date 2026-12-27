@@ -4,7 +4,7 @@ about: You have an OpenSnow API key and ran --check
 title: "Check result: "
 ---
 
-Run `npx -y https://github.com/conorbronsdon/opensnow-mcp/releases/download/v0.2.0/opensnow-mcp-0.2.0.tgz --check` with your key set and paste the output. It never prints your key.
+Run `npx -y https://github.com/conorbronsdon/opensnow-mcp/releases/download/v0.3.0/opensnow-mcp-0.3.0.tgz --check` with your key set and paste the output. It never prints your key.
 
 **Output of the check:**
 

@@ -1,6 +1,6 @@
 {
   "name": "@conorbronsdon/opensnow-mcp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Snow forecasts, recent snow and storms for your favorite ski resorts, for AI agents. Works with no key on free public data, and adds the OpenSnow API if you have a partner key. Unofficial and read-only.",
   "type": "module",
   "bin": {

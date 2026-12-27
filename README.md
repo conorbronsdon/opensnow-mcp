@@ -23,6 +23,7 @@ Get your mountains into your morning briefing, or ask your assistant things like
 - "Is Revelstoke or Fernie getting anything big in the next week?"
 - "How much has it snowed at Alta in the last two weeks?"
 - "Any winter storm warnings at Kirkwood or Palisades?"
+- "Will it rain at Stevens tomorrow, and is morning or afternoon better?"
 - "Why is the forecast for Stevens so uncertain this week?"
 
 ## Setup
@@ -40,7 +41,7 @@ It works on Mac, Windows and Linux. You don't need a key.
      "mcpServers": {
        "snow": {
          "command": "npx",
-         "args": ["-y", "https://github.com/conorbronsdon/opensnow-mcp/releases/download/v0.2.0/opensnow-mcp-0.2.0.tgz"],
+         "args": ["-y", "https://github.com/conorbronsdon/opensnow-mcp/releases/download/v0.3.0/opensnow-mcp-0.3.0.tgz"],
          "env": {
            "OPENSNOW_FAVORITES": "Stevens Pass; Crystal Mountain, Washington",
            "OPENSNOW_WATCH": "Revelstoke; Fernie"
@@ -105,7 +106,7 @@ These tools do not know which lifts or runs are open. Results include the resort
 
 Add a line like this to the prompt that writes your daily briefing, or to a scheduled task:
 
-> Add a short snow section using snow_morning_report. Say which of my favorites has the best snow in the next two days and what fell recently. Mention a watched resort only if a storm is coming.
+> Add a short snow section using snow_morning_report. Say which of my favorites has the best snow in the next two days and what fell recently. Mention a watched resort only if a storm is coming or its forecast changed a lot since yesterday.
 
 You can ask for a different storm amount, and for favorites to be ranked over 1 to 5 days. For storms alone, say so.
 
@@ -129,17 +130,17 @@ OpenSnow gives API access only to commercial partners, so a regular OpenSnow sub
 Test your key. This tries every route and lists what the key can use:
 
 ```bash
-OPENSNOW_API_KEY=your-key npx -y https://github.com/conorbronsdon/opensnow-mcp/releases/download/v0.2.0/opensnow-mcp-0.2.0.tgz --check
+OPENSNOW_API_KEY=your-key npx -y https://github.com/conorbronsdon/opensnow-mcp/releases/download/v0.3.0/opensnow-mcp-0.3.0.tgz --check
 ```
 
-In PowerShell: `$env:OPENSNOW_API_KEY = "your-key"; npx -y https://github.com/conorbronsdon/opensnow-mcp/releases/download/v0.2.0/opensnow-mcp-0.2.0.tgz --check`
+In PowerShell: `$env:OPENSNOW_API_KEY = "your-key"; npx -y https://github.com/conorbronsdon/opensnow-mcp/releases/download/v0.3.0/opensnow-mcp-0.3.0.tgz --check`
 
 It checks with Alta. To use another place, add its slug at the end.
 
 To see these tools without a key, add `--demo`. It runs them on three made-up resorts, and marks every answer as made up:
 
 ```bash
-claude mcp add opensnow-demo -- npx -y https://github.com/conorbronsdon/opensnow-mcp/releases/download/v0.2.0/opensnow-mcp-0.2.0.tgz --demo
+claude mcp add opensnow-demo -- npx -y https://github.com/conorbronsdon/opensnow-mcp/releases/download/v0.3.0/opensnow-mcp-0.3.0.tgz --demo
 ```
 
 In `opensnow_morning_report`, a storm is 12 inches (30 cm) or more over about 5 days, and recent snow is what each resort reports. It uses 2 API requests per favorite, 1 per watched resort and 1 for alerts. A plain name can take 1 more, so slugs are cheapest.
