@@ -65,22 +65,25 @@ export function parseDiscussion(product: string): { sections: Section[]; leftOut
     const [, name, stamp] = /^(.+?),\s*(issued .+)$/i.exec(heading ?? "") ?? [];
     const first = lines.findIndex((line) => line !== "");
     const own = first >= 0 && WRITTEN.test(lines[first]!) ? lines[first]!.replace(/\.+$/, "") : undefined;
-    const text = unwrap(own ? lines.slice(first + 1) : lines);
+    const text = unwrap(own ? lines.slice(first + 1) : lines, heading !== null && !own);
     return text ? [{ heading: name ?? heading, written: own ?? stamp ?? null, text }] : [];
   });
   const leftOut = found.flatMap(({ heading, keep }) => (heading !== null && !keep ? [heading] : []));
   return { sections, leftOut };
 }
 
-/** Joins hard-wrapped lines. Paragraphs, list items, tables and short lines keep their own line. */
-export function unwrap(lines: string[]): string {
+/**
+ * Joins hard-wrapped lines. Paragraphs, list items, tables and short lines keep their own line.
+ * Text on the same line as its heading is short only because the heading takes up room.
+ */
+export function unwrap(lines: string[], afterHeading = false): string {
   let text = "";
   let last = "";
-  for (const raw of lines) {
+  for (const [index, raw] of lines.entries()) {
     const line = raw.trim();
     if (line === "") text = text && `${text.trimEnd()}\n\n`;
     else if (last === "") text += line;
-    else if (/^(?:[-*•]|\d{1,2}[.)]) /.test(line) || last.length < 40 || [last, line].some((one) => / {3}/.test(one))) text += `\n${line}`;
+    else if (/^(?:[-*•]|\d{1,2}[.)]) /.test(line) || (last.length < 40 && !(afterHeading && index === 1)) || [last, line].some((one) => / {3}/.test(one))) text += `\n${line}`;
     // "mid-" and "level" were one word. A dash between words has a space before it.
     else text += /\w-$/.test(last) ? line : ` ${line}`;
     last = line;

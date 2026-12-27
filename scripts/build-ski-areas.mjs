@@ -184,10 +184,16 @@ function cleanLink(text) {
 
 const ownWebsite = ({ tags }) => [tags.website, tags["contact:website"], tags.url].flatMap((value) => value?.split(";") ?? []).map(cleanLink).find(Boolean) ?? null;
 
+// Each kept area's dropped copies. One near two kept areas could belong to either, so it is not used.
+const copiesOf = new Map(distinct.map((place) => [place, []]));
+for (const copy of measured.filter((place) => !copiesOf.has(place))) {
+  const kept = distinct.filter((place) => near(place, copy) && plain(place.area) === plain(copy.area));
+  if (kept.length === 1) copiesOf.get(kept[0]).push(copy);
+}
+
 /** The area's own site, or the one on a dropped copy of it. Never matched by name alone: two resorts are called Crystal Mountain. */
 function websiteOf(place) {
-  const copies = measured.filter((other) => !distinct.includes(other) && plain(other.area) === plain(place.area) && near(place, other));
-  return [place, ...copies].map(({ area }) => ownWebsite(area)).find(Boolean) ?? null;
+  return [place, ...copiesOf.get(place)].map(({ area }) => ownWebsite(area)).find(Boolean) ?? null;
 }
 
 const rows = distinct.map((place) => {

@@ -100,7 +100,7 @@ describe("snow_forecaster_discussion", () => {
 
   it("makes three plain requests, with a short point and no personal details", async () => {
     const { requests } = await ask();
-    expect(requests.map(({ url }) => url)).toEqual(["https://api.weather.gov/points/40.0000,-111.1235", "https://api.weather.gov/products/types/AFD/locations/ZZZ", "https://api.weather.gov/products/new-1"]);
+    expect(requests.map(({ url }) => url)).toEqual(["https://api.weather.gov/points/40,-111.1235", "https://api.weather.gov/products/types/AFD/locations/ZZZ", "https://api.weather.gov/products/new-1"]);
     for (const { headers, method } of requests) {
       expect(method).toBe("GET");
       expect([...headers]).toEqual([["accept", "application/json"], ["user-agent", "opensnow-mcp/9.9.9"]]);
@@ -205,6 +205,11 @@ describe("reading the layouts offices use", () => {
       [[null, null, "...Updated for the made-up storm..."], ["DISCUSSION", null, "Snow."], [null, null, "Loose text."]],
       [],
     ]);
+  });
+
+  it("joins a short start beside its heading to the next line", () => {
+    const { sections } = parseDiscussion(discussion(".SHORT TERM /THIS AFTERNOON THROUGH SATURDAY NIGHT/...Snow", "continues over the passes.", "", "Totals:", "Pass 4 in"));
+    expect(sections).toEqual([{ heading: "SHORT TERM /THIS AFTERNOON THROUGH SATURDAY NIGHT/", written: null, text: "Snow continues over the passes.\n\nTotals:\nPass 4 in" }]);
   });
 
   it("joins wrapped lines and keeps paragraphs, lists and tables", () => {

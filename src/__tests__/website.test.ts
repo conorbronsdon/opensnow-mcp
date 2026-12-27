@@ -207,6 +207,10 @@ describe("the list builder", () => {
       { name: "Crystal", latitude: 44.1 },
       { name: "Crystal", latitude: 46.1, tags: { website: "https://crystal.example" } },
       { name: "Next Door", latitude: 44.11, tags: { website: "https://next.example" } },
+      // The middle one is near both of the others, which are not near each other.
+      { name: "Between", latitude: 50.98, lifts: 2 },
+      { name: "Between", latitude: 51.02, tags: { website: "https://either.example" } },
+      { name: "Between", latitude: 51.06, lifts: 2 },
     ]);
     expect(Object.fromEntries(built)).toEqual({
       "Twin 40": "https://copy.example/",
@@ -215,6 +219,8 @@ describe("the list builder", () => {
       "Crystal 44": null,
       "Crystal 46": "https://crystal.example/",
       "Next Door 44": "https://next.example/",
+      "Between 50": null,
+      "Between 51": null,
     });
   });
 });
