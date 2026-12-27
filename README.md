@@ -26,7 +26,13 @@ Get your mountains into your morning briefing, or ask your assistant things like
 
 ## Setup
 
-You need [Node](https://nodejs.org/) 22 or later. You don't need a key. Add this to your MCP client's config, with your own resorts. It works for Claude Desktop (`claude_desktop_config.json`) and Claude Code (`.mcp.json`):
+It works on Mac, Windows and Linux. You don't need a key.
+
+1. Install [Node](https://nodejs.org/) 22 or later. On a Mac, use the installer from that page. Claude Desktop may not find a Node installed with nvm.
+2. Open your MCP client's config file:
+   - **Claude Desktop:** Settings, then Developer, then Edit Config. The file is `~/Library/Application Support/Claude/claude_desktop_config.json` on a Mac and `%APPDATA%\Claude\claude_desktop_config.json` on Windows.
+   - **Claude Code:** `.mcp.json` in your project folder.
+3. Add this, with your own resorts:
 
 ```json
 {
@@ -43,7 +49,7 @@ You need [Node](https://nodejs.org/) 22 or later. You don't need a key. Add this
 }
 ```
 
-Then ask for your morning snow report.
+4. Quit and reopen the app, then ask for your morning snow report.
 
 | Setting | What it does |
 |---|---|
