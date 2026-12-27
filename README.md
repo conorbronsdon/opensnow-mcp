@@ -23,6 +23,7 @@ Get your mountains into your morning briefing, or ask your assistant things like
 - "Is Revelstoke or Fernie getting anything big in the next week?"
 - "How much has it snowed at Alta in the last two weeks?"
 - "Any winter storm warnings at Kirkwood or Palisades?"
+- "Why is the forecast for Stevens so uncertain this week?"
 
 ## Setup
 
@@ -68,6 +69,7 @@ These need no key and cover ski areas worldwide:
 |---|---|
 | `snow_morning_report` | Your saved resorts in one call: best snow over the next few days, the last 3, 7 and 14 days, storms in the next week, US weather alerts |
 | `snow_forecast` | One place in detail: snow, rain, wind and temperature for 7 days, and snow for each of the last 14. On request, the next 48 hours in 6-hour blocks, with the freezing level |
+| `snow_forecaster_discussion` | Why: what US National Weather Service forecasters wrote about the region around one resort. US only |
 | `find_ski_area` | Which ski area a name means, from a built-in list |
 
 Every tool only reads data.
@@ -77,7 +79,7 @@ Every tool only reads data.
 | Source | Gives | Covers |
 |---|---|---|
 | [Open-Meteo](https://open-meteo.com/) | Forecasts from four weather models: GFS (US), ECMWF (Europe), ICON (Germany) and GEM (Canada) | Worldwide |
-| [National Weather Service](https://www.weather.gov/) | Weather alerts, including avalanche warnings it relays | US |
+| [National Weather Service](https://www.weather.gov/) | Weather alerts, including avalanche warnings it relays, and forecasters' written discussions | US |
 | [USDA SNOTEL](https://www.nrcs.usda.gov/) | Measured snow depth, where a station is close to the resort | Western US and Alaska |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) | The built-in list of ski areas and their lifts | Worldwide |
 | [Mapzen terrain tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) | The height of each lift, in the same list | Worldwide |

@@ -71,6 +71,18 @@ const Snotel = z.array(
 /** Snow depth in inches by date, for each station id. */
 export type SnowDepths = Map<string, Map<string, number>>;
 
+const Point = z.object({ properties: z.object({ cwa: z.string().regex(/^[A-Z]{3}$/) }) });
+const Issued = z.iso.datetime({ offset: true });
+const Products = z.object({ "@graph": z.array(z.object({ id: z.string().regex(/^[\w-]+$/), issuanceTime: Issued })) });
+const Product = z.object({ issuanceTime: Issued, productText: z.string().regex(/\S/) });
+
+export interface Discussion {
+  /** The forecast office's three-letter code, such as SEW for Seattle. */
+  office: string;
+  issued: string;
+  text: string;
+}
+
 export interface PublicClientOptions {
   version: string;
   fetch?: typeof fetch;
@@ -143,6 +155,22 @@ export class PublicClient {
     return depths;
   }
 
+  /** The newest forecast discussion for the area around a point in the US. Three requests, each needing the one before. */
+  async discussion(place: Place): Promise<Discussion> {
+    const source = "The National Weather Service";
+    const api = "https://api.weather.gov";
+    const point = await this.#get(source, new URL(`${api}/points/${place.latitude.toFixed(4)},${place.longitude.toFixed(4)}`), Point).catch((error: unknown) => {
+      if (error instanceof OpenSnowError && error.kind === "not_found") throw new OpenSnowError("not_found", `No forecast discussion for ${place.name}. The source is the US National Weather Service, which covers only the US.`);
+      throw error;
+    });
+    const office = point.properties.cwa;
+    const list = await this.#get(source, new URL(`${api}/products/types/AFD/locations/${office}`), Products);
+    const [newest] = list["@graph"].sort((a, b) => Date.parse(b.issuanceTime) - Date.parse(a.issuanceTime));
+    if (!newest) throw new OpenSnowError("bad_response", `${source} lists no forecast discussion from its ${office} office right now.`);
+    const { issuanceTime, productText } = await this.#get(source, new URL(`${api}/products/${newest.id}`), Product);
+    return { office, issued: issuanceTime, text: productText };
+  }
+
   async #get<T extends z.ZodType>(source: string, url: URL, schema: T): Promise<z.output<T>> {
     let response: Response;
     let text: string;
@@ -155,6 +183,8 @@ export class PublicClient {
         : new OpenSnowError("network", `Could not reach ${url.host}.`);
     }
     if (response.status === 429) throw new OpenSnowError("rate_limited", `${source} is limiting requests from this network (429). Try again in an hour, or tomorrow if that fails too.`);
+    // The weather service's answer for a point it doesn't cover. Its other 404s are failures.
+    if (response.status === 404 && text.includes("/problems/InvalidPoint")) throw new OpenSnowError("not_found", `${source} does not cover this point.`);
     if (!response.ok) throw new OpenSnowError(response.status === 400 ? "bad_request" : "server", `${source} returned ${response.status}.`);
     let body: unknown;
     try {

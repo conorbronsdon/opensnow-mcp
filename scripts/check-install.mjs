@@ -23,5 +23,5 @@ const result = await client.callTool({ name: "find_ski_area", arguments: { name:
 await client.close();
 
 const found = JSON.parse(result.content[0].text).ski_areas[0]?.name;
-if (tools.length !== 3 || found !== "Stevens Pass") throw new Error(`Expected 3 tools and Stevens Pass, got ${tools.length} and ${found}`);
+if (tools.length !== 4 || found !== "Stevens Pass") throw new Error(`Expected 4 tools and Stevens Pass, got ${tools.length} and ${found}`);
 console.log(`Installed and answered on ${process.platform} ${process.arch}, Node ${process.version}`);

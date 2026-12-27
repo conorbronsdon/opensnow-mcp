@@ -97,7 +97,7 @@ describe("the server without a key", () => {
   it("offers only the free tools, all read-only and described", async () => {
     const { mcp } = await connect();
     const { tools } = await mcp.listTools();
-    expect(names(tools)).toEqual(["snow_morning_report", "snow_forecast", "find_ski_area"]);
+    expect(names(tools)).toEqual(["snow_morning_report", "snow_forecast", "snow_forecaster_discussion", "find_ski_area"]);
     for (const tool of tools) {
       expect(tool.annotations).toEqual({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true });
       for (const [name, schema] of Object.entries(tool.inputSchema.properties ?? {})) expect((schema as { description?: string }).description, `${tool.name}.${name}`).toBeTruthy();

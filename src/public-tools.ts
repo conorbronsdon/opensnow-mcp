@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { shapeDiscussion } from "./discussion.js";
 import { OpenSnowError } from "./errors.js";
 import { shapePartsOfDay } from "./hourly.js";
 import { FREEZING_LEVEL, type PublicClient } from "./public-client.js";
@@ -18,7 +19,7 @@ export const PUBLIC_TOOLS: Tool[] = [
     name: "snow_morning_report",
     title: "Morning snow report (free sources)",
     description:
-      "Use this for a daily snow briefing, or when someone asks how their mountains look. Needs no key and covers ski areas worldwide. In one call: favorite resorts ranked by snow over the next few ski days, the last 3, 7 and 14 days of snow at each, storms at any favorite or watched resort in the next 7 days, and US weather alerts. With no arguments it uses the resorts saved in this server's settings. Lead with the best favorite. If two ranges mostly overlap, call it close. Mention storms only if there are any, and say when only some models show one. Keep it short. For storms alone, pass favorites as an empty list.",
+      "Use this for a daily snow briefing, or when someone asks how their mountains look. Needs no key and covers ski areas worldwide. In one call: favorite resorts ranked by snow over the next few ski days, the last 3, 7 and 14 days of snow at each, storms at any favorite or watched resort in the next 7 days, and US weather alerts. With no arguments it uses the resorts saved in this server's settings. Lead with the best favorite. If two ranges mostly overlap, call it close. Mention storms only if there are any, and say when only some models show one. Keep it short. For storms alone, pass favorites as an empty list. For the why behind a US forecast use snow_forecaster_discussion.",
     inputSchema: {
       favorites: z.array(placeArg).max(MAX_PLACES).optional().describe("Resorts to rank. Defaults to the saved favorites."),
       watch: z.array(placeArg).max(MAX_PLACES).optional().describe("Farther resorts to mention only when a storm is coming. Defaults to the saved watch list."),
@@ -70,6 +71,17 @@ export const PUBLIC_TOOLS: Tool[] = [
       const entry = { place, forecast: forecast! };
       const now = context.now();
       return { ...shapePublicForecast(entry, alerts, depths, units, now), ...(by_part_of_day && { parts_of_day: shapePartsOfDay(entry, units, now) }) };
+    },
+  }),
+  tool({
+    name: "snow_forecaster_discussion",
+    title: "Forecaster discussion (US National Weather Service)",
+    description:
+      "Use this for the why behind a US snow forecast: what the National Weather Service's own forecasters wrote about the storms, timing, snow levels and how sure they are. Needs no key. US only, one ski area or point at a time. The text covers the office's whole region, not just the resort, so pick out what matters for that mountain and explain the jargon. For snow amounts and weather alerts at the resort use snow_forecast.",
+    inputSchema: { location: placeArg },
+    run: async ({ location }, context) => {
+      const place = resolvePlace(location);
+      return shapeDiscussion(place, await publicClient(context).discussion(place), context.now());
     },
   }),
   tool({
