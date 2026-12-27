@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <rect width="1280" height="640" fill="#0b1f33"/>
+  <g transform="translate(200 40)">
+  <path d="M0 640 L300 330 L430 455 L700 190 L960 450 L1080 350 L1280 540 L1280 640 Z" fill="#17385a"/>
+  <path d="M700 190 L610 278 L665 262 L700 296 L738 258 L792 282 Z" fill="#f4f9ff"/>
+  <path d="M300 330 L244 388 L286 376 L312 398 L346 374 Z" fill="#f4f9ff"/>
+  </g>
+  <text x="80" y="130" font-size="76" font-weight="700" fill="#ffffff">opensnow-mcp</text>
+  <text x="80" y="188" font-size="34" fill="#a9cdf0">Your mountains in your morning briefing</text>
+  <rect y="560" width="1280" height="80" fill="#0b1f33"/>
+  <text x="80" y="610" font-size="26" fill="#d6e6f5">Unofficial, read-only MCP server for the OpenSnow API</text>
+  <text x="1200" y="610" font-size="26" text-anchor="end" fill="#d6e6f5">@ConorBronsdon</text>
+</svg>

@@ -80,6 +80,11 @@ it("keeps the registry metadata in step with the package", () => {
   expect(server.name).toBe(pkg.mcpName);
   expect(server.version).toBe(pkg.version);
   expect(server.packages[0]).toMatchObject({ identifier: pkg.name, version: pkg.version });
+  // The install commands name an exact release file.
+  for (const file of ["README.md", ".github/ISSUE_TEMPLATE/check_result.md"]) {
+    const links = readFileSync(new URL(file, root), "utf8").match(/releases\/download\/\S+?\.tgz/g);
+    expect(new Set(links), file).toEqual(new Set([`releases/download/v${pkg.version}/opensnow-mcp-${pkg.version}.tgz`]));
+  }
   // The registry rejects longer descriptions.
   expect(server.description.length).toBeLessThanOrEqual(100);
 });

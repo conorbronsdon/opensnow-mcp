@@ -4,6 +4,7 @@
 
 Snow forecasts, resort snow reports and Daily Snow posts from the OpenSnow API, for AI agents. Read-only and unofficial.
 
+[![GitHub stars](https://img.shields.io/github/stars/conorbronsdon/opensnow-mcp?style=social)](https://github.com/conorbronsdon/opensnow-mcp)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Node](https://img.shields.io/badge/Node-22+-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Podcast](https://img.shields.io/badge/Podcast-Chain_of_Thought-purple?style=flat-square)](https://chainofthought.show/?utm_source=github&utm_medium=referral&utm_campaign=repo-readme&utm_content=opensnow-mcp)
@@ -12,6 +13,8 @@ Snow forecasts, resort snow reports and Daily Snow posts from the OpenSnow API, 
 </div>
 
 ---
+
+![Terminal recording of a morning report in demo mode: two favorite resorts ranked by snow over the next two days, two places with a storm coming, and a wind alert. All of the data is made up.](docs/demo.gif)
 
 An MCP server for the [OpenSnow API](https://opensnow.com/api/). Get your mountains into your morning briefing, or ask your assistant things like:
 
@@ -46,21 +49,21 @@ Every tool only reads data.
 Demo mode runs the same tools on three made-up resorts. It needs no key and calls nothing. In Claude Code:
 
 ```bash
-claude mcp add opensnow-demo -- npx -y github:conorbronsdon/opensnow-mcp --demo
+claude mcp add opensnow-demo -- npx -y https://github.com/conorbronsdon/opensnow-mcp/releases/download/v0.1.0/opensnow-mcp-0.1.0.tgz --demo
 ```
 
 Then ask for your morning snow report. Every answer is marked as made-up data.
 
 ## Setup
 
-You need [Node](https://nodejs.org/) 22 or later, Git, and an OpenSnow API key. Add this to your MCP client's config. It works for Claude Desktop (`claude_desktop_config.json`) and Claude Code (`.mcp.json`):
+You need [Node](https://nodejs.org/) 22 or later and an OpenSnow API key. Add this to your MCP client's config. It works for Claude Desktop (`claude_desktop_config.json`) and Claude Code (`.mcp.json`):
 
 ```json
 {
   "mcpServers": {
     "opensnow": {
       "command": "npx",
-      "args": ["-y", "github:conorbronsdon/opensnow-mcp"],
+      "args": ["-y", "https://github.com/conorbronsdon/opensnow-mcp/releases/download/v0.1.0/opensnow-mcp-0.1.0.tgz"],
       "env": {
         "OPENSNOW_API_KEY": "your-key",
         "OPENSNOW_FAVORITES": "alta,snowbird",
@@ -71,8 +74,6 @@ You need [Node](https://nodejs.org/) 22 or later, Git, and an OpenSnow API key. 
 }
 ```
 
-The first start takes longer, because it downloads and builds the server.
-
 | Setting | What it does |
 |---|---|
 | `OPENSNOW_API_KEY` | Required. Your OpenSnow partner API key |
@@ -82,10 +83,10 @@ The first start takes longer, because it downloads and builds the server.
 Test your key. This tries every route and lists what the key can use:
 
 ```bash
-OPENSNOW_API_KEY=your-key npx -y github:conorbronsdon/opensnow-mcp --check
+OPENSNOW_API_KEY=your-key npx -y https://github.com/conorbronsdon/opensnow-mcp/releases/download/v0.1.0/opensnow-mcp-0.1.0.tgz --check
 ```
 
-In PowerShell: `$env:OPENSNOW_API_KEY = "your-key"; npx -y github:conorbronsdon/opensnow-mcp --check`
+In PowerShell: `$env:OPENSNOW_API_KEY = "your-key"; npx -y https://github.com/conorbronsdon/opensnow-mcp/releases/download/v0.1.0/opensnow-mcp-0.1.0.tgz --check`
 
 It checks with Alta. To use another place, add its slug at the end.
 
@@ -139,7 +140,7 @@ Your key comes with OpenSnow's [API terms](https://support.opensnow.com/api/api-
 ```bash
 git clone https://github.com/conorbronsdon/opensnow-mcp.git
 cd opensnow-mcp
-npm install    # also builds
+npm install
 npm run lint   # type-check
 npm test       # build, then run every test; nothing calls OpenSnow
 ```
