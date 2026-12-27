@@ -105,7 +105,8 @@ const HOUR = 3_600_000;
 /**
  * Are the day and night snow amounts totals? The docs label every snow amount
  * "in/h", even ones they describe as totals. A ski day is its night plus its day,
- * so those two should add up to it; as hourly rates they come to about 1/12.
+ * so those two should add up to it. If only they were hourly rates they would come
+ * to 1/12 of it, and if every amount were one they would come to exactly twice it.
  * Null when no ski day has both periods and enough snow to tell. This is about
  * what the field means, so one day that can be checked settles it for the rest.
  */
@@ -120,7 +121,7 @@ export function periodsAreTotals(data: SnowForecastData): boolean | null {
     });
     if (parts.length !== 2) return [];
     const ratio = (parts[0]! + parts[1]!) / day.precip_snow!;
-    return [ratio >= 0.5 && ratio <= 2];
+    return [ratio >= 0.67 && ratio <= 1.5];
   });
   return checks.length ? checks.every(Boolean) : null;
 }
@@ -285,6 +286,9 @@ export function shapeAlerts(data: AlertsData, requested: string[]) {
   };
 }
 
+/** Resorts usually report once a day. Beyond this, "last 24 hours" describes some earlier day. */
+const MAX_REPORT_AGE_HOURS = 36;
+
 export type RankBy = "forecast_total" | "best_ski_day" | "reported_24h";
 
 export interface CompareEntry {
@@ -310,6 +314,8 @@ export function shapeComparison(entries: CompareEntry[], failed: { location: str
     const notRanked =
       value === null
         ? "No number to rank."
+        : options.rankBy === "reported_24h" && !((facts?.report_age_hours ?? Infinity) <= MAX_REPORT_AGE_HOURS)
+          ? "The report is too old, or has no date, so its 24-hour snow is not from the last 24 hours."
         : options.rankBy !== "reported_24h" && unbrokenDays(forecast) !== rankedDays
           ? "The forecast is missing for some ski days, so the real amount may be higher."
           : null;

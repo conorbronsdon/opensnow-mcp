@@ -68,13 +68,13 @@ export const TOOLS: Tool[] = [
     name: "opensnow_compare_resorts",
     title: "Compare resorts",
     description:
-      "Use this to decide where to ski: ranks 2 to 10 resorts by forecast snow or by snow already reported. Each row has the 5-day total, every ski day with its low-high range, the strongest gust, any rain or mixed periods, and a short snow report. For a weekend, read the matching entries in ski_days, because the rank covers every day in ranked_over_ski_days, usually 5. Resorts missing a number, or forecast days the others have, come last with rank null and the reason. Uses 2 API requests per resort, or 1 with include_reports false.",
+      "Use this to decide where to ski: ranks 2 to 10 resorts by forecast snow or by snow already reported. Each row has the 5-day total, every ski day with its low-high range, the strongest gust, any rain or mixed periods, and a short snow report. For a weekend, read the matching entries in ski_days, because the rank covers every day in ranked_over_ski_days, usually 5. Resorts missing a number, or forecast days the others have, come last with rank null and the reason. Uses 2 API requests per resort, or 1 with include_reports false, and 1 more when a name has to be tried twice.",
     inputSchema: {
       locations: z.array(locationArg).min(2).max(10).describe("The resorts to compare."),
       rank_by: z
         .enum(["forecast_total", "best_ski_day", "reported_24h"])
         .default("forecast_total")
-        .describe("forecast_total: 5-day forecast. best_ski_day: biggest single ski day. reported_24h: new snow the resort reports for the last 24 hours."),
+        .describe("forecast_total: 5-day forecast. best_ski_day: biggest single ski day. reported_24h: new snow the resort reports for the last 24 hours; reports over 36 hours old are not ranked."),
       include_reports: z.boolean().default(true).describe("Add each resort's current snow report. Always on when ranking by reported_24h."),
       units: unitsArg,
     },
@@ -100,7 +100,14 @@ export const TOOLS: Tool[] = [
         }
       });
 
-      const found = outcomes.filter((outcome) => "forecast" in outcome);
+      // Two spellings can turn out to be the same place.
+      const seen = new Set<string | number>();
+      const found = outcomes.filter((outcome) => {
+        if (!("forecast" in outcome)) return false;
+        const place = outcome.forecast.slug ?? outcome.forecast.id;
+        if (place == null) return true;
+        return !seen.has(place) && Boolean(seen.add(place));
+      }) as CompareEntry[];
       const failed = outcomes.filter((outcome) => "error" in outcome);
       if (found.length === 0) {
         throw new OpenSnowError("not_found", `None of these could be compared. ${failed.map((f) => `${f.location}: ${f.error}`).join(" | ")}`);
@@ -148,7 +155,13 @@ export const TOOLS: Tool[] = [
     title: "Weather alerts",
     description:
       "Use this for active weather alerts, such as winter storm warnings, at up to 50 locations in one request. An empty alerts list means OpenSnow lists none for that location. Locations under not_checked got no answer, so say so. This is not an avalanche forecast.",
-    inputSchema: { locations: z.array(locationArg).min(1).max(50).describe("Locations to check.") },
+    inputSchema: {
+      locations: z
+        .array(z.union([z.string().min(1).max(200), z.number().int().positive()]).describe('A slug ("alta"), page URL or numeric id. Plain names are unreliable here: "Aspen Highlands" is only tried as "aspenhighlands".'))
+        .min(1)
+        .max(50)
+        .describe("Locations to check. If OpenSnow does not recognize one of them, the whole request can fail."),
+    },
     run: async ({ locations }, { client }) => {
       // One batched request cannot fall back per location, so use the likeliest slug for each.
       const slugs = [...new Set(locations.map((location) => slugKey(location)))];

@@ -58,6 +58,8 @@ OPENSNOW_API_KEY=your-key npm run check
 
 In PowerShell: `$env:OPENSNOW_API_KEY = "your-key"; npm run check`
 
+To check with a place other than Alta, add its slug: `npm run check -- <slug>`
+
 Then add the server to your MCP client. This is the format for Claude Desktop (`claude_desktop_config.json`) and Claude Code (`.mcp.json`):
 
 ```json
@@ -81,7 +83,7 @@ OpenSnow's API has no search. Give a tool any of these:
 - the slug from the place's page: `alta`, from `opensnow.com/location/alta`
 - the whole page URL
 - a numeric location id
-- a plain name, which is tried as a slug: "Aspen Highlands" becomes `aspenhighlands`, then `aspen-highlands`
+- a plain name, which is tried as a slug: "Aspen Highlands" becomes `aspenhighlands`, then `aspen-highlands` (`opensnow_weather_alerts` tries only the first)
 
 Results include the place's name so the assistant can confirm it found the right one. Daily Snow regions work the same way, from `opensnow.com/dailysnow/<slug>`.
 
@@ -89,7 +91,7 @@ Results include the place's name so the assistant can confirm it found the right
 
 - **A ski day is not a calendar day.** OpenSnow counts the night before plus that day. Six inches on Saturday night and three on Sunday make Sunday a 9-inch ski day.
 - **`null` means not reported.** The server never turns it into zero, and `opensnow_compare_resorts` lists such resorts last, without a rank. It does the same when a resort is missing forecast days that the others have, and says how many ski days the ranking covers.
-- **Snow reports come from the resort.** `report_age_hours` shows how old each one is.
+- **Snow reports come from the resort.** `report_age_hours` shows how old each one is, and reports over 36 hours old are not ranked.
 - **There is no powder score.** Rankings use OpenSnow's own snowfall numbers, and you can see every number behind them.
 - **Snowfall is treated as a total for its period.** The API docs label every amount "in/h", even the ones they describe as totals. `--check` tests this against live data, and `opensnow_snow_forecast` adds a warning whenever the day and night amounts can't be confirmed against the ski-day totals.
 

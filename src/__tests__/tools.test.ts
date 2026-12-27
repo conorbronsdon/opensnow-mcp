@@ -132,7 +132,8 @@ describe("opensnow_snow_forecast", () => {
     ["hourly rates after a snowy day before", 1, [dayBefore(1), night(0), day(0.08)], true],
     ["too little snow to tell", 0.9, [night(0.4), day(0.5)], true],
     ["a missing night", 12, [day(6)], true],
-    ["rates that miss by a wide margin the other way", 1, [night(6), day(6)], true],
+    // Averages over 12 hours add up to exactly twice the average over 24.
+    ["every amount an hourly rate, ski days included", 1.5, [night(1.5), day(1.5)], true],
     ["no snow", 0, [night(0), day(0)], false],
     ["no day and night amounts", 12, [night(null), day(null)], false],
     ["none expected, but some possible", 0, [night(0), period("Sun 11", "day", { precip_snow: 0, precip_snow_max: 2 })], true],
@@ -292,6 +293,22 @@ describe("opensnow_compare_resorts", () => {
     });
   });
 
+  it.each([
+    ["36 hours", "2026-01-09T06:00:00Z", [[1, "Spike"], [2, "Steady"]]],
+    ["just over", "2026-01-09T05:00:00Z", [[1, "Steady"], [null, "Spike"]]],
+    ["undated", null, [[1, "Steady"], [null, "Spike"]]],
+  ])("does not rank an old report as the last 24 hours: %s", async (_, display_at, expected) => {
+    const { call } = await connect({ ...three, "/snow-report/spike": report("spike", "Spike", { precip_snow_24h: 10, display_at }), "/snow-report/steady": report("steady", "Steady", { precip_snow_24h: 4 }) });
+    const { data } = await call("opensnow_compare_resorts", { locations: ["spike", "steady"], rank_by: "reported_24h" });
+    expect(ranks(data)).toEqual(expected);
+  });
+
+  it("lists a place once when two spellings find it", async () => {
+    const { call } = await connect({ ...three, "/forecast/snow-detail/big-peak": forecast("big-peak", "Big Peak") });
+    const { data } = await call("opensnow_compare_resorts", { locations: ["Big Peak", "big-peak", "steady"], include_reports: false });
+    expect(data.resorts.map((row: { name: string }) => row.name).sort()).toEqual(["Big Peak", "Steady"]);
+  });
+
   it("asks once per resort and skips reports when told to", async () => {
     const { call, urls } = await connect(three);
     await call("opensnow_compare_resorts", { locations: ["spike", "SPIKE", "https://opensnow.com/location/spike", "steady"], include_reports: false });
@@ -416,7 +433,9 @@ describe("--check", () => {
   it("says unknown, not failed, when a night is missing", async () => {
     const { ok, lines } = await check({ ...routes, "/forecast/snow-detail/alta": forecast("alta", "Alta", { forecast_semi_daily: [period("Sun 11", "day", { precip_snow: 3 })] }) });
     expect(ok).toBe(true);
-    expect(lines.at(-1)).toMatch(/^unknown .*pass its slug/);
+    expect(lines.at(-1)).toMatch(/^unknown .*no night and day periods line up/);
+    const dry = await check({ ...routes, "/forecast/snow-detail/alta": forecast("alta", "Alta", { forecast_snow_daily: [snowTotal("Sun 11", 0.5)] }) });
+    expect(dry.lines.at(-1)).toMatch(/^unknown .*try a snowier place/);
   });
   it("fails on a wrong assumption, a bad key or a changed format", async () => {
     const night = "2026-01-11T01:00:00Z";
