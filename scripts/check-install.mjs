@@ -1,6 +1,7 @@
 /**
- * Packs this project, starts it with npx from an empty folder the way an MCP
- * client does, and looks up a resort. CI runs it on each operating system.
+ * Packs the current build, installs and starts it with npx from an empty folder,
+ * and looks up a resort. CI runs it on each operating system, after npm test.
+ * It checks the code about to be released, not the release the README links to.
  */
 import { execSync } from "node:child_process";
 import { mkdtempSync, readdirSync } from "node:fs";
@@ -9,7 +10,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
-// A space, because "Application Support" on a Mac has one.
+// A space, because some user names, and so their folders, have one.
 const folder = mkdtempSync(join(tmpdir(), "opensnow mcp "));
 execSync(`npm pack --ignore-scripts --pack-destination "${folder}"`, { stdio: ["ignore", "ignore", "inherit"] });
 const [file] = readdirSync(folder);
