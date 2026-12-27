@@ -50,6 +50,22 @@ async function ask(args: string[], env: Record<string, string>, tool: string) {
   }
 }
 
+it("sends the free sources nothing with the key in it", async () => {
+  const log = `data:text/javascript,${encodeURIComponent("globalThis.fetch = async (url, init) => { console.error(String(url), JSON.stringify(init)); throw new TypeError('blocked'); }")}`;
+  const transport = new StdioClientTransport({ command: process.execPath, args: ["--import", log, entry], env: { OPENSNOW_API_KEY: "dummy-key-123" }, stderr: "pipe" });
+  let stderr = "";
+  transport.stderr!.on("data", (chunk) => (stderr += chunk));
+  const client = new Client({ name: "test", version: "0" });
+  await client.connect(transport);
+  try {
+    await client.callTool({ name: "snow_forecast", arguments: { location: "Stevens Pass" } });
+    await expect.poll(() => stderr).toMatch(/open-meteo[^]*(weather\.gov|usda\.gov)/);
+    expect(stderr).not.toContain("dummy-key-123");
+  } finally {
+    await client.close();
+  }
+});
+
 it("answers in demo mode with no key and no network", async () => {
   const result = await ask(["--demo"], {}, "opensnow_morning_report");
   expect(result).toContain("DEMO MODE");

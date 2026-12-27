@@ -274,6 +274,8 @@ describe("alerts", () => {
     const result = await alertsFor((point) => (point.startsWith("40") ? json({}, 400) : json({}, 503)));
     expect(result).toMatchObject({ active: [], warning: expect.stringContaining("not_checked") });
     expect(result.not_checked).toEqual([{ place: "A", reason: expect.stringContaining("Outside the US") }, { place: "B", reason: expect.stringContaining("503") }]);
+    // Being refused is not the same as being outside the US.
+    expect((await alertsFor(() => json({}, 403))).not_checked[0].reason).toContain("403");
   });
 });
 
@@ -289,6 +291,9 @@ describe("measured snow depth", () => {
 
   it("says so when a reading is missing, old or could not be fetched", async () => {
     expect(await depthsFor(() => json([depthData(STEVENS, { "2026-01-10": 50 })]))).toMatchObject({ depth: 50, depth_14_days_before: null });
+    // The ski day is already the 12th at 7 PM, but the reading is three calendar days old.
+    const evening = await connect({ weather: [{ offset: -8 * HOUR }], snotel: () => json([depthData(STEVENS, { "2026-01-08": 50 })]) }, { now: () => new Date("2026-01-12T03:00:00Z") });
+    expect((await evening.call("snow_forecast", { location: "Stevens Pass" })).data.measured_snow_depth).toMatchObject({ date: "2026-01-08", depth: 50 });
     expect(await depthsFor(() => json([depthData(STEVENS, { "2026-01-07": 50 })]))).toMatchObject({ error: expect.stringContaining("last 3 days") });
     expect(await depthsFor(() => json([]))).toMatchObject({ error: expect.any(String) });
     expect(await depthsFor(() => json({}, 500))).toMatchObject({ station: "Stevens Pass", error: expect.stringContaining("500") });
@@ -333,6 +338,7 @@ describe("bad answers from Open-Meteo", () => {
     const { call } = await connect({ forecast: broken(({ hourly }) => delete hourly[`snowfall_${ICON}`]) });
     const { data } = await call("snow_forecast", { location: A });
     expect(data.models).toEqual(["GFS (US)", "ECMWF (Europe)", "GEM (Canada)"]);
+    expect((await call("snow_morning_report", { favorites: [A] })).data.models).toEqual(data.models);
     expect(data.ski_days[0].models).toBe(3);
   });
 });
@@ -362,6 +368,12 @@ describe("finding a ski area", () => {
   it("lets the exact name settle it once the region is known, or when all are in one spot", () => {
     expect(findSkiAreas("Bluewood").map((place) => place.name)).toEqual(["Bluewood"]);
     expect(findSkiAreas("Bluewood Ski Area Washington").map((place) => place.name)).toEqual(["Bluewood Ski Area"]);
+  });
+
+  it("gives a location that picks out each match", async () => {
+    const { data } = await (await connect()).call("find_ski_area", { name: "Crystal Mountain" });
+    expect(data.matches).toBeGreaterThan(1);
+    for (const { location, latitude } of data.ski_areas) expect(resolvePlace(location).latitude).toBe(latitude);
   });
 
   it("does not match on words like mountain or resort alone", () => {

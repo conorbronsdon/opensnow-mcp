@@ -69,14 +69,14 @@ export const PUBLIC_TOOLS: Tool[] = [
     name: "find_ski_area",
     title: "Find a ski area",
     description:
-      "Use this when a resort name is not recognized or matches several places, or to check which one a name means before saving it. Searches a built-in list of ski areas with lifts, worldwide. It uses no network, and returns names that the other snow_ tools accept.",
+      "Use this when a resort name is not recognized or matches several places, or to check which one a name means before saving it. Searches a built-in list of ski areas with lifts, worldwide. It uses no network. Pass a match's location value to the other snow_ tools.",
     inputSchema: { name: z.string().min(1).max(200).describe("All or part of the name, with a state or country to narrow it.") },
     run: async ({ name }) => {
       const found = findSkiAreas(name);
       return {
         credit: { text: "© OpenStreetMap contributors", link_url: "https://www.openstreetmap.org/copyright", licence: "ODbL", note: PUBLIC_CREDIT.note },
         matches: found.length,
-        ski_areas: found.slice(0, 20).map(({ name: found_name, region, latitude, longitude, base_m, top_m }) => ({ name: found_name, region, latitude, longitude, lowest_lift_m: base_m, highest_lift_m: top_m })),
+        ski_areas: found.slice(0, 20).map(({ name: found_name, region, latitude, longitude, base_m, top_m }) => ({ location: `${found_name}, ${region}`, name: found_name, region, latitude, longitude, lowest_lift_m: base_m, highest_lift_m: top_m })),
       };
     },
   }),

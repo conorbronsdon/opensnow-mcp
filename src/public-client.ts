@@ -154,7 +154,7 @@ export class PublicClient {
         : new OpenSnowError("network", `Could not reach ${url.host}.`);
     }
     if (response.status === 429) throw new OpenSnowError("rate_limited", `${source} is limiting requests from this network (429). Try again in an hour, or tomorrow if that fails too.`);
-    if (!response.ok) throw new OpenSnowError(response.status >= 500 ? "server" : "bad_request", `${source} returned ${response.status}.`);
+    if (!response.ok) throw new OpenSnowError(response.status === 400 ? "bad_request" : "server", `${source} returned ${response.status}.`);
     let body: unknown;
     try {
       body = JSON.parse(text);

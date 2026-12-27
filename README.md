@@ -188,4 +188,4 @@ OpenSnow is a service of Cloudnine Weather, Inc., which owns its name and marks.
 
 ## License
 
-[MIT](LICENSE), for the code. The ski-area list in [data/](data/README.md) is © OpenStreetMap contributors, under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/). Forecast data stays under each source's terms.
+[MIT](LICENSE), for the code. The ski-area list in [data/](data/README.md) is © OpenStreetMap contributors, under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/), with height data credited there. Forecast data stays under each source's terms.

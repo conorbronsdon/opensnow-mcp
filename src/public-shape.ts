@@ -39,6 +39,9 @@ const span = (first: string, days: number) => Array.from({ length: days }, (_, i
 /** The ski date that a moment belongs to, YYYY-MM-DD at the place. */
 const skiDate = (unix: number, offset: number) => new Date((unix + offset + SKI_DAY_STARTS_BEFORE_MIDNIGHT_S) * 1_000).toISOString().slice(0, 10);
 export const skiDateNow = (now: Date, offset: number) => skiDate(now.getTime() / 1_000, offset);
+const calendarDate = (now: Date, offset: number) => new Date(now.getTime() + offset * 1_000).toISOString().slice(0, 10);
+
+const modelNames = (entries: PublicEntry[]) => MODEL_IDS.filter((model) => entries.some(({ forecast }) => forecast.values[model])).map((model) => MODELS[model]);
 
 type Day = Partial<Record<Model, Record<string, number[]>>>;
 
@@ -176,20 +179,20 @@ export function shapePublicMorning(
   depths: SnowDepths | { error: string } | undefined,
   { units, now, nextDays, stormAmount }: PublicOptions,
 ) {
-  const read = ({ place, forecast }: PublicEntry) => ({ place, days: byDay(forecast), today: skiDateNow(now, forecast.offset) });
+  const read = ({ place, forecast }: PublicEntry) => ({ place, days: byDay(forecast), today: skiDateNow(now, forecast.offset), offset: forecast.offset });
   const near = (favorites ?? []).map(read);
   const all = [...near, ...watched.map(read)];
 
   // Late in the day one time zone has moved on to the next ski day. Compare the same dates everywhere.
   const dates = near.length ? span(near.map(({ today }) => today).sort().at(-1)!, nextDays) : [];
-  const rows = near.map(({ place, days, today }) => {
+  const rows = near.map(({ place, days, today, offset }) => {
     const total = range(totals(days, dates), units);
     return {
       ...describe(place, units),
       total,
       ski_days: dates.map((date) => dayRow(days, date, units)),
       recent_snow: history(days, today, units),
-      measured_snow_depth: measured(place, depths, today, units),
+      measured_snow_depth: measured(place, depths, calendarDate(now, offset), units),
     };
   });
   rows.sort((a, b) => (b.total.expected ?? -1) - (a.total.expected ?? -1));
@@ -213,7 +216,7 @@ export function shapePublicMorning(
     credit: PUBLIC_CREDIT,
     units: unitLabels(units),
     how_to_read: `${RANGE_NOTE} ${HISTORY_NOTE}`,
-    models: Object.values(MODELS),
+    models: modelNames([...(favorites ?? []), ...watched]),
     ...(favorites && { favorites: near.length
       ? { dates_compared: dates, resorts: rows.map((row) => ({ rank: row.total.expected === null ? null : 1 + ranked.filter((other) => other > row.total.expected!).length, ...row })) }
       : { error: "No forecast for any favorite. See failed." } }),
@@ -232,20 +235,21 @@ export function shapePublicMorning(
 
 export function shapePublicForecast({ place, forecast }: PublicEntry, alerts: AlertAnswer, depths: SnowDepths | { error: string } | undefined, units: Units, now: Date) {
   const days = byDay(forecast);
-  const today = skiDateNow(now, forecast.offset);
+  const { offset } = forecast;
+  const today = skiDateNow(now, offset);
   const week = span(today, OUTLOOK_DAYS);
   return {
     credit: PUBLIC_CREDIT,
     units: unitLabels(units),
     how_to_read: `${RANGE_NOTE} ${HISTORY_NOTE}`,
-    models: MODEL_IDS.flatMap((model) => (forecast.values[model] ? [MODELS[model]] : [])),
+    models: modelNames([{ place, forecast }]),
     ...describe(place, units),
     latitude: place.latitude,
     longitude: place.longitude,
     next_7_ski_days: range(totals(days, week), units),
     ski_days: week.map((date) => dayRow(days, date, units)),
     recent_snow: { ...history(days, today, units), by_ski_day: span(addDays(today, -HISTORY_DAYS), HISTORY_DAYS).map((date) => ({ date, ...range(totals(days, [date]), units) })) },
-    measured_snow_depth: measured(place, depths, today, units),
+    measured_snow_depth: measured(place, depths, calendarDate(now, offset), units),
     alerts: alertSection([place], new Map([[place, alerts]])),
   };
 }
