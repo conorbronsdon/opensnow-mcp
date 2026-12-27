@@ -6,7 +6,7 @@
  * station. Those heights matter: a forecast for the valley town would turn
  * mountain snow into rain.
  *
- * Sources: OpenStreetMap through Overpass (ODbL), and the Mapzen elevation data
+ * Sources: OpenStreetMap through Overpass (ODbL), the Mapzen elevation data
  * served by OpenTopoData, and the USDA's list of SNOTEL stations. See data/README.md.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -130,9 +130,11 @@ for (let i = 0; i < missing.length; i += 100) {
   await sleep(1_100); // Its public API allows one request a second.
 }
 
-// The same resort can be mapped both ways. Keep the one with more lifts.
+const title = ({ tags }) => tags["name:en"] ?? tags.int_name ?? tags["name:ja-Latn"] ?? tags.name;
+
+// The same resort can be mapped twice. Keep the one with more lifts.
 const near = (a, b) => Math.abs(a.point.lat - b.point.lat) < 0.05 && Math.abs(a.point.lon - b.point.lon) < 0.08;
-const distinct = places.filter((place) => !places.some((other) => other !== place && other.area.tags.name === place.area.tags.name && near(place, other) && (other.lifts > place.lifts || (other.lifts === place.lifts && key(other.area) < key(place.area)))));
+const distinct = places.filter((place) => !places.some((other) => other !== place && title(other.area) === title(place.area) && near(place, other) && (other.lifts > place.lifts || (other.lifts === place.lifts && key(other.area) < key(place.area)))));
 
 // Measured snow, where a USDA station is close and at a height that says something about the resort.
 const stations = await cached("stations", () => getJson("https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/stations?stationTriplets=*:*:SNTL&activeOnly=true"));
@@ -154,7 +156,7 @@ function nearestStation(point, base, top) {
 const rows = distinct.map(({ area, lifts: count, point, ends }) => {
   const { tags } = area;
   const levels = ends.map((end) => heights[at(end)]).filter(Number.isFinite);
-  const name = tags["name:en"] ?? tags.int_name ?? tags["name:ja-Latn"] ?? tags.name;
+  const name = title(area);
   const others = [tags.name, tags.alt_name, tags["alt_name:en"], tags.short_name, tags.old_name, tags.official_name].flatMap((value) => value?.split(";") ?? []).map((value) => value.trim());
   const country = countryOf.get(key(area)) ?? "";
   const state = ["US", "CA"].includes(country) ? stateOf.get(key(area)) : undefined;

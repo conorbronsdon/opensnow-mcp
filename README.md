@@ -74,7 +74,7 @@ Every tool only reads data.
 | [USDA SNOTEL](https://www.nrcs.usda.gov/) | Measured snow depth, where a station is close to the resort | Western US and Alaska |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) | The built-in list of ski areas, with their lift heights | Worldwide |
 
-This is not OpenSnow's forecast, and it has no lift, terrain or resort snow reports. Open-Meteo's free service is for [non-commercial use](https://open-meteo.com/en/terms).
+This is not OpenSnow's forecast, and it has no lift, terrain or resort snow reports. Open-Meteo's free service is for [non-commercial use](https://open-meteo.com/en/terms), with limits of 5,000 calls an hour and 10,000 a day. A long forecast for several resorts counts as many calls, but a few reports a day are far below that.
 
 ### Reading the free numbers
 

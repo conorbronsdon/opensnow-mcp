@@ -126,5 +126,5 @@ export function resolvePlace(input: string): Place {
     throw new OpenSnowError("not_found", `No ski area called "${name}" in the built-in list. Try its full name, or give a point as "Name = 47.745 -121.089 1500m" (latitude, longitude, height).`);
   }
   const options = found.slice(0, MAX_SUGGESTIONS).map((place) => `${place.name}${place.region ? ` (${place.region})` : ""}`);
-  throw new OpenSnowError("invalid_input", `"${name}" matches ${found.length} ski areas: ${options.join("; ")}${found.length > options.length ? "; and more" : ""}. Use the full name, and add the state or country if needed.`);
+  throw new OpenSnowError("invalid_input", `"${name}" matches ${found.length} ski areas: ${options.join("; ")}${found.length > options.length ? "; and more" : ""}. Use the full name, add the state or country, or give a point as "Name = 47.745 -121.089 1500m".`);
 }
