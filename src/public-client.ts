@@ -208,14 +208,15 @@ export class PublicClient {
     return { time, snowfall };
   }
 
-  /** Active alerts at a point, from the US or Canadian weather service. Null where neither covers it. */
-  async alerts(place: Place): Promise<AlertFacts[] | null> {
+  /** Active alerts at a point, from the US or Canadian weather service. Null where neither covers it, or the reason when that can't be told. */
+  async alerts(place: Place): Promise<AlertFacts[] | null | { not_covered: string }> {
     if (place.region !== null && /(?:^|, )Canada$/.test(place.region)) return this.#canadianAlerts(place);
     const found = await this.#usAlerts(place);
     if (found !== null || place.region !== null || !nearCanada(place)) return found;
     // A bare point doesn't say its country, and Canada's service answers with an empty list for places it doesn't cover.
     const canadian = await this.#canadianAlerts(place);
-    if (canadian.length === 0) throw new OpenSnowError("not_found", "Outside the US. Canada's weather service lists no alert at this point, but this server can't tell whether the point is in Canada. Check a nearby Canadian resort by name.");
+    // Not an error: nothing failed, and asking again gives the same answer.
+    if (canadian.length === 0) return { not_covered: "Outside the US. Canada's weather service lists no alert at this point, but this server can't tell whether the point is in Canada. Check a nearby Canadian resort by name." };
     return canadian;
   }
 

@@ -336,6 +336,9 @@ describe("alerts in Canada", () => {
     const found = (await alertsAt(point, { alerts: outside, canada: () => canadian([canadianAlert("snowfall warning")]) })).alerts;
     expect(found).toMatchObject({ active: [{ place: "Hut", event: "snowfall warning" }] });
     expect(found).not.toHaveProperty("not_checked");
+    // Nothing failed, so it must be told apart from a check that did.
+    const { publicData } = publicClient({ alerts: outside });
+    expect(await publicData.alerts(resolvePlace(point))).toEqual({ not_covered: expect.stringContaining("can't tell") });
     // A failed US check is not a sign that the point is in Canada.
     expect((await alertsAt(point, { alerts: () => json({}, 503) })).asked.map(({ host }) => host)).toEqual(["api.weather.gov"]);
     expect((await alertsAt("Alps = 46 7.7 2000m", { alerts: outside })).asked.map(({ host }) => host)).toEqual(["api.weather.gov"]);

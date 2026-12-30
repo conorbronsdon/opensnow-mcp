@@ -35,7 +35,7 @@ export interface PublicEntry {
   forecast: HourlyForecast;
 }
 export type PublicFailure = { location: string; error: string };
-export type AlertAnswer = AlertFacts[] | null | { error: string };
+export type AlertAnswer = AlertFacts[] | null | { not_covered: string } | { error: string };
 
 const addDays = (date: string, days: number) => new Date(Date.parse(date) + days * DAY_S * 1_000).toISOString().slice(0, 10);
 export const span = (first: string, days: number) => Array.from({ length: days }, (_, index) => addDays(first, index));
@@ -147,7 +147,7 @@ function measured(place: Place, depths: SnowDepths | { error: string } | undefin
 }
 
 function shapeAlerts(place: Place, answer: AlertAnswer) {
-  if (answer === null || "error" in answer) return undefined;
+  if (!Array.isArray(answer)) return undefined;
   return answer.map((alert) => ({ place: place.name, ...alert }));
 }
 
@@ -156,6 +156,7 @@ function alertSection(places: Place[], answers: Map<Place, AlertAnswer>) {
     const answer = answers.get(place);
     if (answer === undefined) return [];
     if (answer === null) return [{ place: place.name, reason: "Outside the US and Canada. This server has no alert source there." }];
+    if ("not_covered" in answer) return [{ place: place.name, reason: answer.not_covered }];
     return "error" in answer ? [{ place: place.name, reason: answer.error }] : [];
   });
   return {
