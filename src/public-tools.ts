@@ -20,7 +20,7 @@ export const PUBLIC_TOOLS: Tool[] = [
     name: "snow_morning_report",
     title: "Morning snow report (free sources)",
     description:
-      "Use this for a daily snow briefing, or when someone asks how their mountains look. Needs no key and covers ski areas worldwide. In one call: favorite resorts ranked by snow over the next few ski days, the last 3, 7 and 14 days of snow at each, storms at any favorite or watched resort in the next 7 days, and US weather alerts. With no arguments it uses the resorts saved in this server's settings. Lead with the best favorite. If two ranges mostly overlap, call it close. Mention storms only if there are any, and say when only some models show one. storms.forecast_change compares the same dates with a forecast from about a day ago: mention big_changes, with their range, and say so when the models disagree. Keep it short. For storms alone, pass favorites as an empty list. For the why behind a US forecast use snow_forecaster_discussion.",
+      "Use this for a daily snow briefing, or when someone asks how their mountains look. Needs no key and covers ski areas worldwide. In one call: favorite resorts ranked by snow over the next few ski days, the last 3, 7 and 14 days of snow at each, storms at any favorite or watched resort in the next 7 days, and US and Canadian weather alerts. With no arguments it uses the resorts saved in this server's settings. Lead with the best favorite. If two ranges mostly overlap, call it close. Mention storms only if there are any, and say when only some models show one. storms.forecast_change compares the same dates with a forecast from about a day ago: mention big_changes, with their range, and say so when the models disagree. Keep it short. For storms alone, pass favorites as an empty list. For the why behind a US forecast use snow_forecaster_discussion.",
     inputSchema: {
       favorites: z.array(placeArg).max(MAX_PLACES).optional().describe("Resorts to rank. Defaults to the saved favorites."),
       watch: z.array(placeArg).max(MAX_PLACES).optional().describe("Farther resorts to mention only when a storm is coming. Defaults to the saved watch list."),
@@ -62,7 +62,7 @@ export const PUBLIC_TOOLS: Tool[] = [
     name: "snow_forecast",
     title: "Snow forecast and history (free sources)",
     description:
-      "Use this for one ski area or point in detail: snow, rain, wind and temperature for each of the next 7 ski days, snow for each of the last 14, measured snow depth where a US station is close, and US weather alerts. Needs no key and works worldwide. Set by_part_of_day when the question is about timing, rain or snow, how heavy the snow will be, or whether morning or afternoon is better. To compare or rank several resorts use snow_morning_report.",
+      "Use this for one ski area or point in detail: snow, rain, wind and temperature for each of the next 7 ski days, snow for each of the last 14, measured snow depth where a US station is close, and US and Canadian weather alerts. Needs no key and works worldwide. Set by_part_of_day when the question is about timing, rain or snow, how heavy the snow will be, or whether morning or afternoon is better. To compare or rank several resorts use snow_morning_report.",
     inputSchema: {
       location: placeArg,
       units: unitsArg,

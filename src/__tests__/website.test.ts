@@ -55,7 +55,7 @@ describe("the shipped list", () => {
   const rows = JSON.parse(readFileSync(new URL("../../data/ski-areas.json", import.meta.url), "utf8")) as Row[];
 
   it("has a clean link or null in every row", () => {
-    expect(rows).toHaveLength(4_097);
+    expect(rows).toHaveLength(4_098);
     for (const row of rows) {
       expect(row, row[0]).toHaveLength(10);
       const website = row[9];

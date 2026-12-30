@@ -50,22 +50,26 @@ function openMeteo({ offset = DENVER, snow = {}, all = {}, gust = 20, rain = {},
 }
 
 const alert = (event: string, status = "Actual") => ({ properties: { event, headline: `${event} until Monday`, severity: "Severe", status, onset: "2026-01-11T05:00:00-07:00", ends: null, expires: "2026-01-12T05:00:00-07:00" } });
+const canadianAlert = (name: string, more: Record<string, unknown> = {}) => ({ geometry: null, properties: { alert_name_en: name, status_en: "issued", feature_name_en: "Made-up Valley", risk_colour_en: "yellow", validity_datetime: "2026-01-11T12:00:00.000Z", event_end_datetime: "2026-01-12T12:00:00.000Z", expiration_datetime: "2026-01-12T04:00:00.000Z", ...more } });
+const canadian = (features: unknown[], numberMatched = features.length) => json({ type: "FeatureCollection", features, numberMatched, numberReturned: features.length });
 const depthData = (id: string, depths: Record<string, number | null>, unit = "in") => ({ stationTriplet: id, data: [{ stationElement: { elementCode: "SNWD", storedUnitCode: unit }, values: Object.entries(depths).map(([date, value]) => ({ date, value })) }] });
 
 interface World {
   weather?: Weather[];
   forecast?: () => Response;
   alerts?: (point: string) => Response;
+  canada?: () => Response;
   snotel?: () => Response;
 }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
-function publicClient({ weather = [{}], forecast, alerts = () => json({ features: [] }), snotel = () => json([]) }: World = {}) {
+function publicClient({ weather = [{}], forecast, alerts = () => json({ features: [] }), canada = () => canadian([]), snotel = () => json([]) }: World = {}) {
   const requests: { url: URL; headers: Headers }[] = [];
   const fake = async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
     requests.push({ url, headers: new Headers(init?.headers) });
     if (url.host === "api.weather.gov") return alerts(url.searchParams.get("point")!);
+    if (url.host === "api.weather.gc.ca") return canada();
     if (url.host === "wcc.sc.egov.usda.gov") return snotel();
     if (url.host !== "api.open-meteo.com") throw new Error(`unexpected host ${url.host}`);
     if (forecast) return forecast();
@@ -124,8 +128,8 @@ describe("the server without a key", () => {
 
   it("sends the OpenSnow key to none of the free sources", async () => {
     const { call, requests } = await connect({}, { publicOnly: false }, "secret-key-123");
-    await call("snow_morning_report", { favorites: ["Stevens Pass"] });
-    expect(new Set(requests.map(({ url }) => url.host))).toEqual(new Set(["api.open-meteo.com", "single-runs-api.open-meteo.com", "api.weather.gov", "wcc.sc.egov.usda.gov"]));
+    await call("snow_morning_report", { favorites: ["Stevens Pass", "Revelstoke"] });
+    expect(new Set(requests.map(({ url }) => url.host))).toEqual(new Set(["api.open-meteo.com", "single-runs-api.open-meteo.com", "api.weather.gov", "api.weather.gc.ca", "wcc.sc.egov.usda.gov"]));
     for (const { url, headers } of requests) {
       expect(url.href + JSON.stringify([...headers])).not.toContain("secret-key-123");
       expect(headers.get("user-agent")).toBe("opensnow-mcp/9.9.9");
@@ -287,6 +291,60 @@ describe("alerts", () => {
   });
 });
 
+describe("alerts in Canada", () => {
+  const REVELSTOKE = "Revelstoke Mountain Resort";
+  const alertsAt = async (location: string, world: World) => {
+    const { call, requests } = await connect(world);
+    const { data } = await call("snow_forecast", { location });
+    return { alerts: data.alerts, asked: requests.map(({ url }) => url).filter(({ host }) => host.startsWith("api.weather.")) };
+  };
+
+  it("lists a named resort's alerts from Canada's weather service, in its own words", async () => {
+    const { alerts, asked } = await alertsAt(REVELSTOKE, { canada: () => canadian([canadianAlert("snowfall warning"), canadianAlert("special weather statement", { status_en: "continued", risk_colour_en: null, event_end_datetime: null })]) });
+    const shared = { place: REVELSTOKE, headline: null, severity: null, starts: "2026-01-11T12:00:00.000Z", area: "Made-up Valley", source: "Environment and Climate Change Canada" };
+    expect(alerts).toEqual({ active: [{ ...shared, event: "snowfall warning", colour: "yellow", ends: "2026-01-12T12:00:00.000Z" }, { ...shared, event: "special weather statement", colour: null, ends: "2026-01-12T04:00:00.000Z" }] });
+    expect(asked.map(({ host }) => host)).toEqual(["api.weather.gc.ca"]);
+    const { latitude, longitude } = resolvePlace(REVELSTOKE);
+    const [west, south, east, north] = asked[0]!.searchParams.get("bbox")!.split(",").map(Number);
+    expect([west, south, east, north]).toEqual([longitude, latitude, longitude, latitude]);
+  });
+
+  it("leaves out alerts that are over", async () => {
+    const { alerts } = await alertsAt(REVELSTOKE, { canada: () => canadian([canadianAlert("wind warning", { status_en: "ended" }), canadianAlert("snowfall warning")]) });
+    expect(alerts.active.map(({ event }: { event: string }) => event)).toEqual(["snowfall warning"]);
+  });
+
+  it("lists the resort as not checked when the request fails, changes format or is cut short", async () => {
+    const { status_en: _, ...noStatus } = canadianAlert("wind warning").properties;
+    for (const [canada, reason] of [
+      [() => json({}, 503), "503"],
+      [() => json({}, 400), "400"],
+      [() => json({ features: [] }), "unexpected format"],
+      [() => canadian([{ properties: noStatus }]), "unexpected format"],
+      [() => canadian([canadianAlert("wind warning", { status_en: "ended" })], 2), "number of alerts"],
+    ] as const) {
+      const { alerts } = await alertsAt(REVELSTOKE, { canada });
+      expect(alerts).toMatchObject({ active: [], not_checked: [{ place: REVELSTOKE, reason: expect.stringContaining(reason) }], warning: expect.any(String) });
+    }
+  });
+
+  it("never lets a point that may not be in Canada look alert-free", async () => {
+    const outside = () => json({}, 400);
+    const point = "Hut = 51 -118 2000m";
+    const empty = (await alertsAt(point, { alerts: outside })).alerts;
+    expect(empty).toMatchObject({ active: [], not_checked: [{ place: "Hut", reason: expect.stringContaining("can't tell") }] });
+    const found = (await alertsAt(point, { alerts: outside, canada: () => canadian([canadianAlert("snowfall warning")]) })).alerts;
+    expect(found).toMatchObject({ active: [{ place: "Hut", event: "snowfall warning" }] });
+    expect(found).not.toHaveProperty("not_checked");
+    // Nothing failed, so it must be told apart from a check that did.
+    const { publicData } = publicClient({ alerts: outside });
+    expect(await publicData.alerts(resolvePlace(point))).toEqual({ not_covered: expect.stringContaining("can't tell") });
+    // A failed US check is not a sign that the point is in Canada.
+    expect((await alertsAt(point, { alerts: () => json({}, 503) })).asked.map(({ host }) => host)).toEqual(["api.weather.gov"]);
+    expect((await alertsAt("Alps = 46 7.7 2000m", { alerts: outside })).asked.map(({ host }) => host)).toEqual(["api.weather.gov"]);
+  });
+});
+
 describe("measured snow depth", () => {
   const STEVENS = resolvePlace("Stevens Pass").station!.id;
   const depthsFor = async (snotel: World["snotel"], units = "imperial") => (await (await connect({ snotel })).call("snow_forecast", { location: "Stevens Pass", units })).data.measured_snow_depth;
@@ -371,6 +429,30 @@ describe("finding a ski area", () => {
     expect(() => resolvePlace("Crystal Mountain")).toThrow(/matches \d+ ski areas: .*Michigan.*Washington/);
     // Only Washington's is also listed under this name, but both could be meant.
     expect(() => resolvePlace("Crystal Mountain Resort")).toThrow(/matches \d+ ski areas: .*Michigan.*Washington/);
+  });
+
+  it.each([
+    ["Baker", "Maine", "Washington"],
+    ["Timberline", "Oregon", "West Virginia"],
+  ])("asks which one a short name means: %s", (name, one, other) => {
+    expect(() => resolvePlace(name)).toThrow(new RegExp(`matches 2 ski areas: .*${one}.*${other}`));
+  });
+
+  it("still takes a full name, a short name with its state, or a short name only one place has", () => {
+    const region = (name: string) => resolvePlace(name).region!.split(",")[0];
+    expect(["Mt Baker", "Baker Washington", "Baker Mountain", "Timberline Lodge", "Timberline Oregon", "Bachelor", "Alta"].map(region)).toEqual(["Washington", "Washington", "Maine", "Oregon", "Oregon", "Oregon", "Utah"]);
+  });
+
+  it("finds Hunter Mountain in New York, not the resort in Japan", () => {
+    for (const name of ["Hunter", "Hunter Mountain", "Hunter Mountain NY"]) expect(resolvePlace(name), name).toMatchObject({ name: "Hunter Mountain", region: "New York, United States" });
+    expect(resolvePlace("Hunter Japan").name).toBe("Hunter Mountain Shiobara Ski Area");
+    const { base_m, top_m, latitude, longitude } = resolvePlace("Hunter");
+    expect([latitude, longitude].map(Math.round)).toEqual([42, -74]);
+    expect([base_m, top_m]).toEqual([495, 973]);
+  });
+
+  it("does not settle on a short name alone when it could mean several places", () => {
+    for (const name of ["Seymour", "Snow"]) expect(() => resolvePlace(name), name).toThrow(/matches \d+ ski areas/);
   });
 
   it("lets the exact name settle it once the region is known, or when all are in one spot", () => {
