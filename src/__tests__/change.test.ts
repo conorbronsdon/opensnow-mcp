@@ -173,6 +173,29 @@ describe("asking for the earlier run", () => {
     expect(answers.get(places[1]!)).toHaveProperty("snowfall");
   });
 
+  const noRun = (model: string) => json({ error: true, reason: `The requested model run is not available. Model: ${model}, run: 2026-01-10T00:00Z` }, 400);
+  const asked = (url: URL) => url.searchParams.get("models")!.split(",");
+
+  it("compares the other models when one has no such run, and stops asking for that one", async () => {
+    const { client, requests } = clientFor((url) => (asked(url).includes(ECMWF) ? noRun(ECMWF) : json(runAnswer({ ...at([1, 2, 3]), [ECMWF]: null }))));
+    const answers = await earlierForecasts(client, places, NOW);
+    for (const one of places) expect(Object.keys((answers.get(one) as EarlierForecast).snowfall)).toEqual([GFS, GEM]);
+    expect(asked(requests.at(-1)!)).toEqual([GFS, GEM]);
+    // Only the places asked for at the same time as the first each lose a request.
+    expect(requests.length).toBeLessThanOrEqual(places.length + 4);
+  });
+
+  it("says so when fewer than two models have the run", async () => {
+    const { client, requests } = clientFor((url) => noRun(asked(url)[0]!));
+    const answers = await earlierForecasts(client, [place], NOW);
+    expect(answers.get(place)).toEqual({ error: expect.stringContaining("enough weather models") });
+    expect(requests).toHaveLength(2);
+    // A model that was not asked for must not start a loop.
+    const odd = clientFor(() => noRun("icon_seamless"));
+    expect((await earlierForecasts(odd.client, [place], NOW)).get(place)).toEqual({ error: expect.stringContaining("does not have the earlier run") });
+    expect(odd.requests).toHaveLength(1);
+  });
+
   it("stops asking once it is told to slow down", async () => {
     const { client, requests } = clientFor(() => json({}, 429));
     const answers = await earlierForecasts(client, places, NOW);

@@ -9,7 +9,7 @@
  */
 import type { Units } from "./client.js";
 import { OpenSnowError } from "./errors.js";
-import { type EarlierForecast, type HourlyForecast, type PublicClient, RUN_MODELS } from "./public-client.js";
+import { type EarlierForecast, type HourlyForecast, MissingRunError, type Model, type PublicClient, RUN_MODELS } from "./public-client.js";
 import { median, OUTLOOK_DAYS, type PublicEntry, skiDate, skiDateNow, snow, span } from "./public-shape.js";
 import type { Place } from "./ski-areas.js";
 import { CONCURRENCY, forEachLimit, reportFailure } from "./tools.js";
@@ -24,6 +24,8 @@ const MIN_AGE_HOURS = 30;
 const RUN_EVERY_HOURS = 12;
 /** The older run can be slow to load. The rest of the report waits no longer than this for it. */
 const TIME_LIMIT_MS = 30_000;
+/** One model alone can't show whether the forecast moved. */
+const MIN_MODELS = 2;
 /** Half the default storm amount. Smaller changes from one day to the next are common. */
 const BIG_CHANGE = { imperial: 6, metric: 15 };
 
@@ -46,18 +48,28 @@ export async function earlierForecasts(client: PublicClient, places: Place[], no
   const answers = new Map<Place, EarlierAnswer>();
   const tooSlow = { error: "The earlier forecast took too long to load. Asking again in a few minutes may work." };
   let refused: { error: string } | undefined;
-  await forEachLimit(places, CONCURRENCY, async (place) => {
+  /** A run is missing for the whole world at once, so what one place finds out holds for the rest. */
+  let models: readonly Model[] = RUN_MODELS;
+  const ask = async (place: Place): Promise<EarlierAnswer> => {
     const left = deadline - Date.now();
-    if (refused || left <= 0) return void answers.set(place, refused ?? tooSlow);
+    if (refused || left <= 0) return refused ?? tooSlow;
+    if (models.length < MIN_MODELS) return { error: "Open-Meteo does not have the earlier run from enough weather models to compare." };
+    const asked = models;
     try {
-      answers.set(place, await client.earlierForecast(place, run, left));
+      return await client.earlierForecast(place, run, left, asked);
     } catch (error) {
+      // One model without the run must not hide the others. Each retry has one model fewer, so this ends.
+      if (error instanceof MissingRunError && asked.some((model) => model === error.model)) {
+        models = models.filter((model) => model !== error.model);
+        return ask(place);
+      }
       const failure = reportFailure(error);
       const kind = error instanceof OpenSnowError ? error.kind : undefined;
       if (kind === "rate_limited") refused = failure;
-      answers.set(place, kind === "timeout" ? tooSlow : failure);
+      return kind === "timeout" ? tooSlow : failure;
     }
-  });
+  };
+  await forEachLimit(places, CONCURRENCY, async (place) => void answers.set(place, await ask(place)));
   return answers;
 }
 
@@ -93,7 +105,7 @@ export function shapeChanges(entries: PublicEntry[], earlier: Map<Place, Earlier
     const answer = earlier.get(place) ?? { error: "Not requested." };
     const found = "error" in answer ? answer : changes(forecast, answer, dates);
     const amounts = "error" in found ? [] : found.map((cm) => signed(cm, units));
-    if ("error" in found || amounts.length < 2) {
+    if ("error" in found || amounts.length < MIN_MODELS) {
       unknown.push({ name: place.name, reason: "error" in found ? found.error : "Fewer than two models have every hour in both forecasts." });
       return [];
     }

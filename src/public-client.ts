@@ -1,6 +1,6 @@
 /**
- * HTTP for the free public sources: Open-Meteo, the US National Weather Service
- * and the USDA's SNOTEL stations. None of them needs a key. This client is never
+ * HTTP for the free public sources: Open-Meteo, the US National Weather Service,
+ * Environment and Climate Change Canada and the USDA's SNOTEL stations. None of them needs a key. This client is never
  * given the OpenSnow key, so it cannot send it anywhere.
  */
 import { z } from "zod";
@@ -52,6 +52,13 @@ export interface EarlierForecast {
   snowfall: Partial<Record<Model, (number | null)[]>>;
 }
 
+/** Thrown when Open-Meteo refuses a request because one model has no such run. */
+export class MissingRunError extends OpenSnowError {
+  constructor(readonly model: string) {
+    super("bad_request", "Open-Meteo does not have the earlier run from one of the weather models.");
+  }
+}
+
 const Alerts = z.object({
   features: z.array(
     z.object({
@@ -69,7 +76,38 @@ const Alerts = z.object({
     }),
   ),
 });
-export type AlertFacts = z.output<typeof Alerts>["features"][number]["properties"];
+
+/** Every field the server relies on is required, so a change of format is a failure and never "no alerts". */
+const CanadianAlerts = z.object({
+  numberMatched: z.number(),
+  features: z.array(
+    z.object({
+      properties: z.object({
+        alert_name_en: z.string().min(1),
+        status_en: z.string().min(1),
+        feature_name_en: z.string().nullish(),
+        risk_colour_en: z.string().nullish(),
+        validity_datetime: z.string().nullish(),
+        event_end_datetime: z.string().nullish(),
+        expiration_datetime: z.string().nullish(),
+      }),
+    }),
+  ),
+});
+/** Far more than one point ever has. */
+const MAX_CANADIAN_ALERTS = 100;
+
+export interface AlertFacts {
+  event: string;
+  headline: string | null;
+  severity: string | null;
+  starts: string | null;
+  ends: string | null;
+  /** Canadian alerts only: the forecast area, and the level on Canada's own scale of yellow, orange and red. */
+  area?: string | null;
+  colour?: string | null;
+  source?: string;
+}
 
 const Snotel = z.array(
   z.object({
@@ -140,15 +178,15 @@ export class PublicClient {
     return forecasts;
   }
 
-  /** What each model's run that started at `run` said for one place. */
-  async earlierForecast(place: Place, run: Date, timeoutMs = this.#timeoutMs): Promise<EarlierForecast> {
+  /** What each model's run that started at `run` said for one place. Open-Meteo refuses the whole request if any one of `models` lacks the run. */
+  async earlierForecast(place: Place, run: Date, timeoutMs = this.#timeoutMs, models: readonly Model[] = RUN_MODELS): Promise<EarlierForecast> {
     const url = new URL("https://single-runs-api.open-meteo.com/v1/forecast");
     const query = {
       latitude: String(place.latitude),
       longitude: String(place.longitude),
       elevation: String(place.forecast_m),
       hourly: "snowfall",
-      models: RUN_MODELS.join(","),
+      models: models.join(","),
       run: run.toISOString().slice(0, 16),
       forecast_days: String(RUN_DAYS),
       timezone: "GMT",
@@ -161,7 +199,7 @@ export class PublicClient {
     if (time[0] !== run.getTime() / 1_000) throw unexpected("Open-Meteo", "model run");
     if (time.some((at, index) => index > 0 && at - time[index - 1]! !== HOUR_S)) throw unexpected("Open-Meteo", "gap in time");
     const snowfall: EarlierForecast["snowfall"] = {};
-    for (const model of RUN_MODELS) {
+    for (const model of models) {
       const list = hourly[`snowfall_${model}`] as (number | null)[] | undefined;
       if (!list) continue;
       if (list.length !== time.length || hourly_units[`snowfall_${model}`] !== UNITS.snowfall) throw unexpected("Open-Meteo", "length or unit");
@@ -170,13 +208,45 @@ export class PublicClient {
     return { time, snowfall };
   }
 
-  /** Active alerts at a point. Null where the service does not cover it. */
-  async alerts(place: Place): Promise<AlertFacts[] | null> {
+  /** Active alerts at a point, from the US or Canadian weather service. Null where neither covers it, or the reason when that can't be told. */
+  async alerts(place: Place): Promise<AlertFacts[] | null | { not_covered: string }> {
+    if (place.region !== null && /(?:^|, )Canada$/.test(place.region)) return this.#canadianAlerts(place);
+    const found = await this.#usAlerts(place);
+    if (found !== null || place.region !== null || !nearCanada(place)) return found;
+    // A bare point doesn't say its country, and Canada's service answers with an empty list for places it doesn't cover.
+    const canadian = await this.#canadianAlerts(place);
+    // Not an error: nothing failed, and asking again gives the same answer.
+    if (canadian.length === 0) return { not_covered: "Outside the US. Canada's weather service lists no alert at this point, but this server can't tell whether the point is in Canada. Check a nearby Canadian resort by name." };
+    return canadian;
+  }
+
+  async #canadianAlerts(place: Place): Promise<AlertFacts[]> {
+    const source = "Environment and Climate Change Canada";
+    const url = new URL("https://api.weather.gc.ca/collections/weather-alerts/items");
+    const point = `${place.longitude.toFixed(4)},${place.latitude.toFixed(4)}`;
+    const query = { f: "json", bbox: `${point},${point}`, skipGeometry: "true", limit: String(MAX_CANADIAN_ALERTS) };
+    for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
+    const { features, numberMatched } = await this.#get(source, url, CanadianAlerts);
+    if (features.length !== numberMatched) throw unexpected(source, "number of alerts");
+    // An alert stays in the list for a while after it is called off.
+    return features.filter(({ properties }) => properties.status_en.toLowerCase() !== "ended").map(({ properties: alert }) => ({
+      event: alert.alert_name_en,
+      headline: null,
+      severity: null,
+      starts: alert.validity_datetime ?? null,
+      ends: alert.event_end_datetime ?? alert.expiration_datetime ?? null,
+      area: alert.feature_name_en ?? null,
+      colour: alert.risk_colour_en ?? null,
+      source,
+    }));
+  }
+
+  async #usAlerts(place: Place): Promise<AlertFacts[] | null> {
     const url = new URL("https://api.weather.gov/alerts/active");
     url.searchParams.set("point", `${place.latitude.toFixed(4)},${place.longitude.toFixed(4)}`);
     try {
       const { features } = await this.#get("The National Weather Service", url, Alerts);
-      return features.map((feature) => feature.properties).filter((alert) => alert.status === "Actual");
+      return features.map((feature) => feature.properties).filter((alert) => alert.status === "Actual").map((alert) => ({ event: alert.event, headline: alert.headline ?? null, severity: alert.severity ?? null, starts: alert.onset ?? null, ends: alert.ends ?? alert.expires ?? null }));
     } catch (error) {
       // It answers 400 for points outside the US.
       if (error instanceof OpenSnowError && error.kind === "bad_request") return null;
@@ -230,6 +300,8 @@ export class PublicClient {
     if (response.status === 429) throw new OpenSnowError("rate_limited", `${source} is limiting requests from this network (429). Try again in an hour, or tomorrow if that fails too.`);
     // The weather service's answer for a point it doesn't cover. Its other 404s are failures.
     if (response.status === 404 && text.includes("/problems/InvalidPoint")) throw new OpenSnowError("not_found", `${source} does not cover this point.`);
+    const missingRun = response.status === 400 ? /model run is not available\. Model: (\w+)/.exec(text)?.[1] : undefined;
+    if (missingRun) throw new MissingRunError(missingRun);
     if (!response.ok) throw new OpenSnowError(response.status === 400 ? "bad_request" : "server", `${source} returned ${response.status}.`);
     let body: unknown;
     try {
@@ -245,6 +317,9 @@ export class PublicClient {
 
 const unexpected = (source: string, what: string) =>
   new OpenSnowError("bad_response", `${source} sent an unexpected ${what}. It may have changed; please report this at https://github.com/conorbronsdon/opensnow-mcp/issues.`);
+
+/** A box around Canada. It also holds places that are not in Canada. */
+const nearCanada = ({ latitude, longitude }: Place) => latitude >= 41 && latitude <= 84 && longitude >= -142 && longitude <= -52;
 
 /** The hourly fields asked for, and the unit each must come back in. */
 const UNITS: Record<string, string> = { snowfall: "cm", rain: "mm", showers: "mm", temperature_2m: "°C", wind_gusts_10m: "km/h" };

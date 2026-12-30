@@ -38,10 +38,19 @@ const overpass = (query) =>
   });
 
 const LIFTS = "^(chair_lift|gondola|cable_car|mixed_lift|drag_lift|t-bar|j-bar|platter|rope_tow|magic_carpet)$";
-const areas = await cached("areas", () => overpass("(nwr[landuse=winter_sports][name];relation[site=piste][name];);out body geom;"));
+/**
+ * Relations that OpenStreetMap outlines as ski areas without a name, and the name it gives
+ * the resort on another object there. Drop an entry once the outline itself has the name.
+ */
+const NAMES = {
+  14322044: "Hunter Mountain", // New York. Named on node 2622415427.
+};
+const unnamed = `id:${Object.keys(NAMES).join(",")}`;
+const areas = await cached("areas", () => overpass(`(nwr[landuse=winter_sports][name];relation[site=piste][name];relation(${unnamed}););out body geom;`));
+for (const area of areas) if (area.type === "relation" && NAMES[area.id]) area.tags = { name: NAMES[area.id], ...area.tags };
 const lifts = await cached("lifts", () => overpass(`way[aerialway~"${LIFTS}"];out geom;`));
 // Each region's tags, followed by the ids of the ski areas in it.
-const within = (filter) => `area${filter}->.all;foreach.all->.one(.one out tags;(nwr(area.one)[landuse=winter_sports][name];relation(area.one)[site=piste][name];);out ids;);`;
+const within = (filter) => `area${filter}->.all;foreach.all->.one(.one out tags;(nwr(area.one)[landuse=winter_sports][name];relation(area.one)[site=piste][name];relation(area.one)(${unnamed}););out ids;);`;
 const countries = await cached("countries", () => overpass(within('["ISO3166-1"][admin_level=2]')));
 const states = await cached("states", () => overpass(within('["ISO3166-2"~"^(US|CA)-"][admin_level=4]')));
 
