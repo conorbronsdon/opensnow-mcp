@@ -12,6 +12,8 @@ Each row is `[name, other names, state or province, region code, latitude, longi
 
 A resort is missing or wrong? Fix it in OpenStreetMap, then run `node scripts/build-ski-areas.mjs`. It takes about 20 minutes, mostly fetching heights.
 
+An outline with no name in OpenStreetMap is skipped. `NAMES` in the script names the few that matter, such as Hunter Mountain in New York, from another OpenStreetMap object at the same resort.
+
 ## Height data credits
 
 From the [Mapzen terrain tiles attribution](https://github.com/tilezen/joerd/blob/master/docs/attribution.md):

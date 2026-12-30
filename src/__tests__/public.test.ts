@@ -440,6 +440,14 @@ describe("finding a ski area", () => {
     expect(["Mt Baker", "Baker Washington", "Baker Mountain", "Timberline Lodge", "Timberline Oregon", "Bachelor", "Alta"].map(region)).toEqual(["Washington", "Washington", "Maine", "Oregon", "Oregon", "Oregon", "Utah"]);
   });
 
+  it("finds Hunter Mountain in New York, not the resort in Japan", () => {
+    for (const name of ["Hunter", "Hunter Mountain", "Hunter Mountain NY"]) expect(resolvePlace(name), name).toMatchObject({ name: "Hunter Mountain", region: "New York, United States" });
+    expect(resolvePlace("Hunter Japan").name).toBe("Hunter Mountain Shiobara Ski Area");
+    const { base_m, top_m, latitude, longitude } = resolvePlace("Hunter");
+    expect([latitude, longitude].map(Math.round)).toEqual([42, -74]);
+    expect([base_m, top_m]).toEqual([495, 973]);
+  });
+
   it("does not settle on a short name alone when it could mean several places", () => {
     for (const name of ["Seymour", "Snow"]) expect(() => resolvePlace(name), name).toThrow(/matches \d+ ski areas/);
   });
