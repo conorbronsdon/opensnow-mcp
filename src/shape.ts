@@ -436,6 +436,31 @@ export interface MorningOptions {
 
 type Failure = { location: string; error: string };
 
+/** Yes or no, and why, for a task that stays quiet unless there is something to say. A failed check is a reason too. */
+export function worthSending({ storms, alerts, noForecast, noAlerts }: Record<"storms" | "alerts" | "noForecast" | "noAlerts", string[]>) {
+  const reason = (what: string, places: string[]) => (places.length > 0 ? [`${what}: ${[...new Set(places)].join(", ")}`] : []);
+  const reasons = [...reason("Storm likely", storms), ...reason("Weather alert", alerts), ...reason("Forecast not checked", noForecast), ...reason("Alerts not checked", noAlerts)];
+  return { worth_sending: reasons.length > 0, reasons };
+}
+
+/** Storms and alerts from a morning report, without its ranking. */
+export function shapeStormsOnly(found: CompareEntry[], failed: Failure[], alerts: AlertsData | { error: string }, requestedAlerts: string[], unidentified: string[], options: MorningOptions) {
+  const { favorites: _, ...report } = shapeMorningReport({ found, failed }, { found: [], failed: [] }, alerts, requestedAlerts, unidentified, options);
+  const nameOf = ({ forecast }: CompareEntry) => forecast.name ?? String(forecast.slug ?? forecast.id ?? "unnamed place");
+  const names = new Map(found.map((entry) => [String(entry.forecast.slug ?? entry.forecast.id), nameOf(entry)]));
+  const named = (places: { name: string | null }[]) => places.map(({ name }) => name ?? "unnamed place");
+  const checked = "error" in alerts ? undefined : alertFacts(alerts, requestedAlerts);
+  return {
+    ...worthSending({
+      storms: named(report.storms.places),
+      alerts: named(checked?.locations.filter((place) => place.alerts.length > 0) ?? []),
+      noForecast: [...failed.map(({ location }) => location), ...named(report.storms.unknown_days_missing)],
+      noAlerts: checked ? [...(checked.not_checked ?? []).map((slug) => names.get(slug) ?? slug), ...unidentified] : found.map(nameOf),
+    }),
+    ...report,
+  };
+}
+
 /**
  * One morning's worth: favorites ranked over the next few ski days, storms
  * anywhere on either list, and alerts.

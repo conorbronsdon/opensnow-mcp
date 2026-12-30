@@ -4,9 +4,9 @@ import { shapeDiscussion } from "./discussion.js";
 import { OpenSnowError } from "./errors.js";
 import { shapePartsOfDay } from "./hourly.js";
 import { FREEZING_LEVEL, type PublicClient } from "./public-client.js";
-import { type AlertAnswer, HISTORY_DAYS, type PublicEntry, type PublicFailure, HEIGHT_CREDIT, PUBLIC_CREDIT, WEBSITE_NOTE, shapePublicForecast, shapePublicMorning, skiDateNow } from "./public-shape.js";
+import { type AlertAnswer, HISTORY_DAYS, type PublicEntry, type PublicFailure, HEIGHT_CREDIT, PUBLIC_CREDIT, WEBSITE_NOTE, shapePublicForecast, shapePublicMorning, shapePublicStormsOnly, skiDateNow } from "./public-shape.js";
 import { findSkiAreas, type Place, resolvePlace } from "./ski-areas.js";
-import { CONCURRENCY, forEachLimit, MAX_PLACES, reportFailure, type Tool, type ToolContext, tool, unitsArg } from "./tools.js";
+import { CONCURRENCY, forEachLimit, MAX_PLACES, reportFailure, stormsOnlyArg, type Tool, type ToolContext, tool, unitsArg } from "./tools.js";
 
 const placeArg = z
   .string()
@@ -20,15 +20,16 @@ export const PUBLIC_TOOLS: Tool[] = [
     name: "snow_morning_report",
     title: "Morning snow report (free sources)",
     description:
-      "Use this for a daily snow briefing, or when someone asks how their mountains look. Needs no key and covers ski areas worldwide. In one call: favorite resorts ranked by snow over the next few ski days, the last 3, 7 and 14 days of snow at each, storms at any favorite or watched resort in the next 7 days, and US weather alerts. With no arguments it uses the resorts saved in this server's settings. Lead with the best favorite. If two ranges mostly overlap, call it close. Mention storms only if there are any, and say when only some models show one. storms.forecast_change compares the same dates with a forecast from about a day ago: mention big_changes, with their range, and say so when the models disagree. Keep it short. For storms alone, pass favorites as an empty list. For the why behind a US forecast use snow_forecaster_discussion.",
+      "Use this for a daily snow briefing, or when someone asks how their mountains look. Needs no key and covers ski areas worldwide. In one call: favorite resorts ranked by snow over the next few ski days, the last 3, 7 and 14 days of snow at each, storms at any favorite or watched resort in the next 7 days, and US weather alerts. With no arguments it uses the resorts saved in this server's settings. Lead with the best favorite. If two ranges mostly overlap, call it close. Mention storms only if there are any, and say when only some models show one. storms.forecast_change compares the same dates with a forecast from about a day ago: mention big_changes, with their range, and say so when the models disagree. Keep it short. For storms and alerts alone, set storms_only. For the why behind a US forecast use snow_forecaster_discussion.",
     inputSchema: {
       favorites: z.array(placeArg).max(MAX_PLACES).optional().describe("Resorts to rank. Defaults to the saved favorites."),
       watch: z.array(placeArg).max(MAX_PLACES).optional().describe("Farther resorts to mention only when a storm is coming. Defaults to the saved watch list."),
       next_days: z.number().int().min(1).max(5).default(2).describe("Rank favorites on this many ski days, starting with the current one."),
       storm_amount: z.number().positive().optional().describe("Snow over 7 days that counts as a storm. Default 12 in, or 30 cm."),
+      storms_only: stormsOnlyArg,
       units: unitsArg,
     },
-    run: async ({ favorites, watch, next_days, storm_amount, units }, context) => {
+    run: async ({ favorites, watch, next_days, storm_amount, storms_only, units }, context) => {
       const mine = favorites ?? context.saved.favorites;
       const others = watch ?? context.saved.watch;
       if (mine.length + others.length === 0) {
@@ -48,13 +49,14 @@ export const PUBLIC_TOOLS: Tool[] = [
       const now = context.now();
       const [forecasts, depths, earlier] = await Promise.all([
         client.forecast(places),
-        snowDepths(client, near, context.now()),
-        earlierForecasts(client, places, now),
+        storms_only ? undefined : snowDepths(client, near, now),
+        storms_only ? undefined : earlierForecasts(client, places, now),
         forEachLimit(places, CONCURRENCY, async (place) => void alerts.set(place, await client.alerts(place).catch(reportFailure))),
       ]);
       const entries = places.map((place, index): PublicEntry => ({ place, forecast: forecasts[index]! }));
-      const stormAmount = storm_amount ?? (units === "metric" ? 30 : 12);
-      const report = shapePublicMorning(mine.length ? entries.slice(0, near.length) : undefined, entries.slice(near.length), failed, alerts, depths, { units, now: context.now(), nextDays: next_days, stormAmount });
+      const options = { units, now, nextDays: next_days, stormAmount: storm_amount ?? (units === "metric" ? 30 : 12) };
+      if (storms_only || !earlier) return shapePublicStormsOnly(entries, failed, alerts, options);
+      const report = shapePublicMorning(mine.length ? entries.slice(0, near.length) : undefined, entries.slice(near.length), failed, alerts, depths, options);
       return { ...report, storms: { ...report.storms, forecast_change: shapeChanges(entries, earlier, units, now) } };
     },
   }),

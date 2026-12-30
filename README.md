@@ -108,7 +108,13 @@ Add a line like this to the prompt that writes your daily briefing, or to a sche
 
 > Add a short snow section using snow_morning_report. Say which of my favorites has the best snow in the next two days and what fell recently. Mention a watched resort only if a storm is coming or its forecast changed a lot since yesterday.
 
-You can ask for a different storm amount, and for favorites to be ranked over 1 to 5 days. For storms alone, say so.
+You can ask for a different storm amount, and for favorites to be ranked over 1 to 5 days.
+
+To hear from it only when something is coming, use this in a scheduled task instead:
+
+> Call snow_morning_report with storms_only. If worth_sending is false, send me nothing. If it is true, tell me about everything in reasons, and name any place that was not checked. If the call fails, tell me the snow check failed.
+
+`worth_sending` is true for a likely storm or a weather alert at any saved resort, favorites included. It is also true when a forecast or an alert check failed, so no message never means a failed check. Two things don't count on their own, but are still in the result: a storm that only some models show, and a place that no alert service covers. `opensnow_morning_report` takes `storms_only` too, and then skips the snow reports, so it uses 1 API request per favorite instead of 2.
 
 ## With an OpenSnow key
 

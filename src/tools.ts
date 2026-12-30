@@ -5,7 +5,7 @@ import { OpenSnowError } from "./errors.js";
 import type { PublicClient } from "./public-client.js";
 import { slugCandidates } from "./location.js";
 import type { CompareEntry } from "./shape.js";
-import { shapeAlerts, shapeComparison, shapeDailySnow, shapeMorningReport, shapePointForecast, shapeSnowForecast, shapeSnowReport } from "./shape.js";
+import { shapeAlerts, shapeComparison, shapeDailySnow, shapeMorningReport, shapePointForecast, shapeSnowForecast, shapeSnowReport, shapeStormsOnly } from "./shape.js";
 
 /** Resorts the user saved in the server's settings, as slugs, page URLs or ids. */
 export interface SavedPlaces {
@@ -42,6 +42,12 @@ const locationArg = z
     'OpenSnow location: a slug ("alta", "aspenhighlands"), the page URL (opensnow.com/location/<slug>), or a numeric id. A plain name like "Aspen Highlands" is tried as a slug. Check the returned name is the place you meant.',
   );
 const dateArg = z.string().regex(/^\d{4}-\d\d-\d\d$/, "Use YYYY-MM-DD").optional();
+export const stormsOnlyArg = z
+  .boolean()
+  .default(false)
+  .describe(
+    "Set this for a scheduled task that should speak up only when there is something to say. Checks every favorite and watched resort for storms and alerts, and leaves out the ranking and recent snow. If worth_sending is false, send nothing. If it is true, cover everything in reasons, and name any place that was not checked. If the call itself fails, say that the snow check failed.",
+  );
 export const unitsArg = z.enum(["imperial", "metric"]).default("imperial").describe("imperial: in, °F, mph, ft. metric: cm, °C, km/h, m.");
 
 export function tool<Shape extends z.ZodRawShape>(definition: {
@@ -65,18 +71,19 @@ export const TOOLS: Tool[] = [
       watch: z.array(locationArg).max(MAX_PLACES).optional().describe("Farther resorts to mention only when a storm is coming. Defaults to the saved watch list."),
       next_days: z.number().int().min(1).max(5).default(2).describe("Rank favorites on this many ski days, starting with the first in the forecast."),
       storm_amount: z.number().positive().optional().describe("Forecast total over about 5 days that counts as a storm. Default 12 in, or 30 cm."),
+      storms_only: stormsOnlyArg,
       units: unitsArg,
     },
-    run: async ({ favorites, watch, next_days, storm_amount, units }, { client, now, saved }) => {
+    run: async ({ favorites, watch, next_days, storm_amount, storms_only, units }, { client, now, saved }) => {
       const mine = favorites ?? saved.favorites;
-      if (mine.length === 0) {
+      if (mine.length === 0 && !(storms_only && (watch ?? saved.watch).length > 0)) {
         throw new OpenSnowError("invalid_input", "No favorite resorts. Pass favorites, or save them by setting OPENSNOW_FAVORITES in this server's config, for example OPENSNOW_FAVORITES=alta,snowbird.");
       }
       const known = new Set(mine.map(dedupeKey));
       const others = (watch ?? saved.watch).filter((location) => !known.has(dedupeKey(location)));
       // The input schema limits arguments, but not the saved lists.
       if (mine.length > MAX_PLACES || others.length > MAX_PLACES) throw new OpenSnowError("invalid_input", `The morning report takes at most ${MAX_PLACES} favorites and ${MAX_PLACES} watched resorts.`);
-      const near = await fetchResorts(client, mine, units, true);
+      const near = await fetchResorts(client, mine, units, !storms_only);
       const far = await fetchResorts(client, others, units, false);
       const nearby = new Set(near.found.map(placeOf));
       far.found = far.found.filter((entry) => placeOf(entry) == null || !nearby.has(placeOf(entry)));
@@ -84,7 +91,9 @@ export const TOOLS: Tool[] = [
       if (near.found.length + far.found.length === 0) throw nothingFound([...near.failed, ...far.failed]);
       const unidentified = [...near.found, ...far.found].flatMap((entry) => (placeOf(entry) == null ? [entry.forecast.name ?? "unnamed place"] : []));
       const alerts = slugs.length ? await client.alerts(slugs).catch(reportFailure) : { error: "OpenSnow did not identify any of these places." };
-      return shapeMorningReport(near, far, alerts, slugs, unidentified, { units, now: now(), nextDays: next_days, stormAmount: storm_amount ?? (units === "metric" ? 30 : 12) });
+      const options = { units, now: now(), nextDays: next_days, stormAmount: storm_amount ?? (units === "metric" ? 30 : 12) };
+      if (storms_only) return shapeStormsOnly([...near.found, ...far.found], [...near.failed, ...far.failed], alerts, slugs, unidentified, options);
+      return shapeMorningReport(near, far, alerts, slugs, unidentified, options);
     },
   }),
   tool({
