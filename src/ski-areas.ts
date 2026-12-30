@@ -83,6 +83,13 @@ const core = (name: string) => {
   return words.length ? words.join(" ") : name;
 };
 
+/**
+ * What people drop when they say a name short: "Baker" for Mt Baker, "Timberline" for
+ * Timberline Lodge. A short name asked for must not settle on another resort that
+ * happens to have it as its whole name.
+ */
+const short = (name: string) => core(name).replace(/^mt (?=.)/, "").replace(/(?<=.) lodge$/, "");
+
 /** Within about 30 km, so another name for the same resort or a part of it. */
 const nearby = (a: Place, b: Place) => Math.hypot(a.latitude - b.latitude, (a.longitude - b.longitude) * Math.cos((a.latitude * Math.PI) / 180)) < 0.27;
 
@@ -95,8 +102,10 @@ export function findSkiAreas(query: string): Place[] {
   for (let used = words.length; used > 0; used--) {
     const asked = words.slice(0, used).join(" ");
     const where = words.slice(used);
-    const found = entries.filter((entry) => where.every((word) => entry.where.has(word)) && entry.names.some((name) => core(name) === core(asked)));
-    if (found.length === 0) continue;
+    const named = (matches: (name: string) => boolean) => entries!.filter((entry) => where.every((word) => entry.where.has(word)) && entry.names.some(matches));
+    if (named((name) => core(name) === core(asked)).length === 0) continue;
+    // Short forms only add places it could also mean. They never settle a name by themselves.
+    const found = named((name) => core(name) === core(asked) || (core(asked) === asked && short(name) === asked));
     // "Sugarloaf" is one resort's whole name and another's short one, so the exact
     // name settles it only once the region is given or they are all in one spot.
     const exact = found.filter((entry) => entry.names[0] === asked);

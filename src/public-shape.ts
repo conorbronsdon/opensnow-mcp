@@ -24,7 +24,7 @@ export const PUBLIC_CREDIT = {
   text: "Weather data by Open-Meteo.com",
   link_url: "https://open-meteo.com/",
   licence: "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/. Changes: several models combined, hours added up by ski day.",
-  also: ["Ski areas: © OpenStreetMap contributors, ODbL, https://www.openstreetmap.org/copyright", HEIGHT_CREDIT, "US alerts: National Weather Service, https://www.weather.gov/", "Measured US snow depth: USDA NRCS SNOTEL, https://www.nrcs.usda.gov/"],
+  also: ["Ski areas: © OpenStreetMap contributors, ODbL, https://www.openstreetmap.org/copyright", HEIGHT_CREDIT, "US alerts: National Weather Service, https://www.weather.gov/", "Canadian alerts: Data Source: Environment and Climate Change Canada, https://weather.gc.ca/warnings/index_e.html, licence https://eccc-msc.github.io/open-data/en/licence/", "Measured US snow depth: USDA NRCS SNOTEL, https://www.nrcs.usda.gov/"],
   note: "Free public data. Not from OpenSnow, so do not credit it to OpenSnow.",
 };
 
@@ -148,14 +148,14 @@ function measured(place: Place, depths: SnowDepths | { error: string } | undefin
 
 function shapeAlerts(place: Place, answer: AlertAnswer) {
   if (answer === null || "error" in answer) return undefined;
-  return answer.map((alert) => ({ place: place.name, event: alert.event, headline: alert.headline ?? null, severity: alert.severity ?? null, starts: alert.onset ?? null, ends: alert.ends ?? alert.expires ?? null }));
+  return answer.map((alert) => ({ place: place.name, ...alert }));
 }
 
 function alertSection(places: Place[], answers: Map<Place, AlertAnswer>) {
   const notChecked = places.flatMap((place) => {
     const answer = answers.get(place);
     if (answer === undefined) return [];
-    if (answer === null) return [{ place: place.name, reason: "Outside the US. This server has no alert source there." }];
+    if (answer === null) return [{ place: place.name, reason: "Outside the US and Canada. This server has no alert source there." }];
     return "error" in answer ? [{ place: place.name, reason: answer.error }] : [];
   });
   return {
