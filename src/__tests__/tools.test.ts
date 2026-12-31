@@ -542,6 +542,45 @@ describe("opensnow_morning_report", () => {
     expect(data.storms.below_that).toHaveLength(1);
   });
 
+  describe("with storms_only", () => {
+    const quiet = {
+      "/forecast/snow-detail/home": routes["/forecast/snow-detail/home"],
+      "/forecast/snow-detail/dry": routes["/forecast/snow-detail/dry"],
+      "/forecast/snow-display/home,dry": alertsFor(["home", 1, []], ["dry", 4, []]),
+    };
+    const places = { favorites: ["home"], watch: ["dry"] };
+
+    it("says there is nothing to send, and asks for no snow report", async () => {
+      const { data, urls } = await morning({ storms_only: true }, quiet, places);
+      expect(data).toMatchObject({ worth_sending: false, reasons: [], storms: { places: [] } });
+      expect(data).not.toHaveProperty("favorites");
+      expect(urls).toHaveLength(3);
+      expect(urls.join()).not.toContain("snow-report");
+      expect((await morning()).data).not.toHaveProperty("worth_sending");
+    });
+
+    it("gives every reason to send, by name", async () => {
+      const { data } = await morning({ storms_only: true }, routes, { ...saved, watch: [...saved.watch, "typo"] });
+      expect(data.worth_sending).toBe(true);
+      expect(data.reasons).toEqual(["Storm likely: Far", "Weather alert: HOME", "Forecast not checked: typo, Blank", "Alerts not checked: Blank"]);
+      expect((await morning({ storms_only: true, storm_amount: 11 }, quiet, places)).data.reasons).toEqual(["Storm likely: Home"]);
+    });
+
+    it("never stays quiet when the alerts could not be checked", async () => {
+      const down = await morning({ storms_only: true }, { ...quiet, "/forecast/snow-display/home,dry": { status: 404 } }, places);
+      expect(down.data).toMatchObject({ worth_sending: true, reasons: ["Alerts not checked: Home, Dry"], alerts: { error: expect.any(String) } });
+      const lost = { ...quiet, "/forecast/snow-detail/dry": forecast("dry", "Dry", { ...days(0, 0, 0, 0, 0), slug: null, id: null }), "/forecast/snow-display/home": alertsFor(["home", 1, []]) };
+      expect((await morning({ storms_only: true }, lost, places)).data).toMatchObject({ worth_sending: true, reasons: ["Alerts not checked: Dry"] });
+    });
+
+    it("works with only a watch list saved", async () => {
+      const replies = { ...quiet, "/forecast/snow-display/dry": alertsFor(["dry", 4, []]) };
+      expect((await morning({ storms_only: true }, replies, { favorites: [], watch: ["dry"] })).data).toMatchObject({ worth_sending: false, storms: { below_that: [{ name: "Dry" }] } });
+      expect((await morning({ storms_only: true }, replies, { favorites: [], watch: [] })).text).toContain("OPENSNOW_FAVORITES=alta,snowbird");
+      expect((await morning({}, replies, { favorites: [], watch: ["dry"] })).text).toContain("OPENSNOW_FAVORITES=alta,snowbird");
+    });
+  });
+
   it("explains how to save favorites, and limits how many", async () => {
     expect((await morning({}, routes, { favorites: [], watch: [] })).text).toContain("OPENSNOW_FAVORITES=alta,snowbird");
     const { text, urls } = await morning({}, routes, { favorites: Array.from({ length: 11 }, (_, i) => `place${i}`), watch: [] });

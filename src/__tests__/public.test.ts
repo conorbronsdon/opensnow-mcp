@@ -274,6 +274,70 @@ describe("snow_morning_report", () => {
   });
 });
 
+describe("snow_morning_report with storms_only", () => {
+  const big = { all: { "2026-01-16T12": 40 } };
+  const check = async (world: World, args: Record<string, unknown> = {}, options: ServerOptions = {}) => {
+    const server = await connect(world, options);
+    return { ...server, ...(await server.call("snow_morning_report", { units: "metric", storms_only: true, ...args })) };
+  };
+
+  it("reports uncertain Canadian coverage without treating it as a failed storm check", async () => {
+    const { data } = await check(
+      { alerts: () => json({}, 400), canada: () => canadian([]) },
+      { favorites: ["Hut = 51 -118 2000m"] },
+    );
+    expect(data).toMatchObject({
+      worth_sending: false,
+      reasons: [],
+      alerts: { not_checked: [{ place: "Hut", reason: expect.stringContaining("can't tell") }] },
+    });
+  });
+
+  it("says there is nothing to send when every place was checked and is quiet", async () => {
+    const { data } = await check({}, { favorites: [A], watch: [B] });
+    expect(data).toMatchObject({ worth_sending: false, reasons: [], storms: { likely: [], possible: [] }, alerts: { active: [] } });
+    expect(names(data.storms.below_that)).toEqual(["A", "B"]);
+  });
+
+  it("counts a storm at a favorite as well as at a watched resort", async () => {
+    const { data } = await check({ weather: [big, big, {}] }, {}, { saved: { favorites: [A], watch: [B, "C = 42 -111 2500m"] } });
+    expect(data).toMatchObject({ worth_sending: true, reasons: ["Storm likely: A, B"] });
+    expect(data).not.toHaveProperty("favorites");
+  });
+
+  it("does not send for a storm that only some models show, but lists it", async () => {
+    const { data } = await check({ weather: [{ snow: { [GEM]: { "2026-01-16T12": 80 } } }] }, { favorites: [A] });
+    expect(data).toMatchObject({ worth_sending: false, storms: { possible: [{ name: "A" }] } });
+  });
+
+  it("sends for a weather alert", async () => {
+    const { data } = await check({ alerts: (point) => json({ features: point.startsWith("41") ? [alert("Winter Storm Warning"), alert("High Wind Warning")] : [] }) }, { favorites: [A, B] });
+    expect(data).toMatchObject({ worth_sending: true, reasons: ["Weather alert: B"], alerts: { active: [{ event: "Winter Storm Warning" }, { event: "High Wind Warning" }] } });
+  });
+
+  it("never stays quiet about a place it could not check", async () => {
+    const unnamed = await check({}, { favorites: ["Nowhere At All", A] });
+    expect(unnamed.data).toMatchObject({ worth_sending: true, reasons: ["Forecast not checked: Nowhere At All"], failed: [{ location: "Nowhere At All" }] });
+    const blank = await check({ weather: [{ all: { "2026-01-16T12": null } }] }, { favorites: [A] });
+    expect(blank.data).toMatchObject({ worth_sending: true, reasons: ["Forecast not checked: A"] });
+    const alertsDown = await check({ alerts: () => json({}, 503) }, { favorites: [A, B] });
+    expect(alertsDown.data).toMatchObject({ worth_sending: true, reasons: ["Alerts not checked: A, B"] });
+    expect(await check({ forecast: () => json({}, 500) }, { favorites: [A] })).toMatchObject({ isError: true, text: "Open-Meteo returned 500." });
+  });
+
+  it("does not send every day for a place no alert service covers", async () => {
+    const { data } = await check({ alerts: () => json({}, 400) }, { favorites: [A] });
+    expect(data).toMatchObject({ worth_sending: false, reasons: [], alerts: { not_checked: [{ place: "A", reason: expect.stringContaining("Outside the US") }] } });
+  });
+
+  it("asks only for the forecast and the alerts", async () => {
+    const { requests, data } = await check({}, { favorites: ["Stevens Pass"] });
+    expect(requests.map(({ url }) => url.host).sort()).toEqual(["api.open-meteo.com", "api.weather.gov"]);
+    expect(data.storms).not.toHaveProperty("forecast_change");
+    expect((await (await connect({})).call("snow_morning_report", { favorites: [A] })).data).not.toHaveProperty("worth_sending");
+  });
+});
+
 describe("alerts", () => {
   const alertsFor = async (alerts: World["alerts"]) => (await (await connect({ alerts })).call("snow_morning_report", { favorites: [A, B] })).data.alerts;
 

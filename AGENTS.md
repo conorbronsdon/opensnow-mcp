@@ -34,6 +34,7 @@ Unofficial, read-only MCP server for ski snow forecasts. TypeScript, stdio only.
 | A Canadian alert that is over is left out, and a point that may not be in Canada never looks alert-free | `public.test.ts` "alerts in Canada" |
 | A name that fits two ski areas is an error, not a guess | `public.test.ts` "asks instead of guessing between two", "a short name" |
 | Only a point the weather service doesn't cover is reported as outside the US; other failures say what failed | `discussion.test.ts` "never mistakes a failure" |
+| `storms_only` never says there is nothing to send when a check failed | `public.test.ts` "never stays quiet about a place it could not check", `tools.test.ts` "never stays quiet when the alerts could not be checked" |
 | Every tool refuses unknown arguments before any request | `arguments.test.ts` |
 | Every tool is read-only and sets all four hints | `tools.test.ts` "lists exactly these tools" |
 | `null` stays `null`; it is never turned into 0 | `tools.test.ts` "keeps missing numbers as null", "keeps zero and null apart" |

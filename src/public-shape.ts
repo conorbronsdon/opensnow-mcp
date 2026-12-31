@@ -10,6 +10,7 @@
  */
 import type { Units } from "./client.js";
 import { type AlertFacts, type HourlyForecast, type Model, MODEL_IDS, MODELS, type SnowDepths } from "./public-client.js";
+import { worthSending } from "./shape.js";
 import type { Place } from "./ski-areas.js";
 
 const DAY_S = 86_400;
@@ -238,6 +239,26 @@ export function shapePublicMorning(
     },
     alerts: alertSection(all.map(({ place }) => place), alerts),
     ...(failed.length > 0 && { failed }),
+  };
+}
+
+/** Storms and alerts at any of the places, and whether they are worth a message. */
+export function shapePublicStormsOnly(entries: PublicEntry[], failed: PublicFailure[], alerts: Map<Place, AlertAnswer>, options: PublicOptions) {
+  const report = shapePublicMorning(undefined, entries, failed, alerts, undefined, options);
+  const names = (places: { name: string }[]) => places.map(({ name }) => name);
+  // Null means that no service covers the place. That is no failure, and would otherwise be news every day.
+  const unanswered = entries.filter(({ place }) => {
+    const answer = alerts.get(place);
+    return answer === undefined || (answer !== null && "error" in answer);
+  });
+  return {
+    ...worthSending({
+      storms: names(report.storms.likely),
+      alerts: report.alerts.active.map(({ place }) => place),
+      noForecast: [...failed.map(({ location }) => location), ...names(report.storms.unknown ?? [])],
+      noAlerts: unanswered.map(({ place }) => place.name),
+    }),
+    ...report,
   };
 }
 
