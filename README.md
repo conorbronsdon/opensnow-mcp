@@ -26,6 +26,10 @@ Get your mountains into your morning briefing, or ask your assistant things like
 - "Will it rain at Stevens tomorrow, and is morning or afternoon better?"
 - "Why is the forecast for Stevens so uncertain this week?"
 
+<a href="https://glama.ai/mcp/servers/conorbronsdon/opensnow-mcp">
+  <img width="380" height="200" src="https://glama.ai/mcp/servers/conorbronsdon/opensnow-mcp/badge" alt="opensnow-mcp MCP server" />
+</a>
+
 ## Setup
 
 It works on Mac, Windows and Linux. You don't need a key.
